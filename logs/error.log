@@ -747,3 +747,27 @@ Stack trace:
 Stack trace:
 #0 {main}
   thrown in C:\Users\MOHAMMED\.gemini\antigravity\brain\f2deede5-603b-481a-b06a-7c1a56e72df1\scratch\test_post_production.php on line 14
+[27-Nov-2026 01:44:13 Asia/Kolkata] PHP Warning:  require_once(C:\Users\MOHAMMED\.gemini\antigravity\brain/config/config.php): Failed to open stream: No such file or directory in C:\Users\MOHAMMED\.gemini\antigravity\brain\f2deede5-603b-481a-b06a-7c1a56e72df1\scratch\test_multi_prod.php on line 6
+[27-Nov-2026 01:45:35 Asia/Kolkata] PHP Fatal error:  Uncaught PDOException: SQLSTATE[42S22]: Column not found: 1054 Unknown column 'price' in 'INSERT INTO' in H:\xampp\htdocs\unnatti-simple\config\database.php:51
+Stack trace:
+#0 H:\xampp\htdocs\unnatti-simple\config\database.php(51): PDO->prepare('\n        INSERT...')
+#1 H:\xampp\htdocs\unnatti-simple\config\database.php(68): Database->query('\n        INSERT...', Array)
+#2 C:\Users\MOHAMMED\.gemini\antigravity\brain\f2deede5-603b-481a-b06a-7c1a56e72df1\scratch\seed_materials.php(15): Database->insert('\n        INSERT...', Array)
+#3 {main}
+  thrown in H:\xampp\htdocs\unnatti-simple\config\database.php on line 51
+[27-Nov-2026 01:45:51 Asia/Kolkata] PHP Warning:  Trying to access array offset on false in C:\Users\MOHAMMED\.gemini\antigravity\brain\f2deede5-603b-481a-b06a-7c1a56e72df1\scratch\seed_materials.php on line 21
+[27-Nov-2026 01:46:56 Asia/Kolkata] PHP Fatal error:  Uncaught PDOException: SQLSTATE[42S22]: Column not found: 1054 Unknown column 'price' in 'INSERT INTO' in H:\xampp\htdocs\unnatti-simple\config\database.php:51
+Stack trace:
+#0 H:\xampp\htdocs\unnatti-simple\config\database.php(51): PDO->prepare('\n    INSERT INT...')
+#1 H:\xampp\htdocs\unnatti-simple\config\database.php(68): Database->query('\n    INSERT INT...', Array)
+#2 C:\Users\MOHAMMED\.gemini\antigravity\brain\f2deede5-603b-481a-b06a-7c1a56e72df1\scratch\insert_canvas_var.php(5): Database->insert('\n    INSERT INT...')
+#3 {main}
+  thrown in H:\xampp\htdocs\unnatti-simple\config\database.php on line 51
+[27-Nov-2026 01:47:03 Asia/Kolkata] PHP Fatal error:  Uncaught PDOException: SQLSTATE[42S22]: Column not found: 1054 Unknown column 'price' in 'INSERT INTO' in H:\xampp\htdocs\unnatti-simple\config\database.php:51
+Stack trace:
+#0 H:\xampp\htdocs\unnatti-simple\config\database.php(51): PDO->prepare('\n    INSERT INT...')
+#1 H:\xampp\htdocs\unnatti-simple\config\database.php(68): Database->query('\n    INSERT INT...', Array)
+#2 C:\Users\MOHAMMED\.gemini\antigravity\brain\f2deede5-603b-481a-b06a-7c1a56e72df1\scratch\insert_canvas_var.php(5): Database->insert('\n    INSERT INT...')
+#3 {main}
+  thrown in H:\xampp\htdocs\unnatti-simple\config\database.php on line 51
+[27-Nov-2026 01:48:05 Asia/Kolkata] PHP Warning:  Cannot modify header information - headers already sent by (output started at C:\Users\MOHAMMED\.gemini\antigravity\brain\f2deede5-603b-481a-b06a-7c1a56e72df1\scratch\test_multi_batch_run.php:12) in H:\xampp\htdocs\unnatti-simple\admin\fashion-kingdom\production.php on line 361

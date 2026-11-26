@@ -153,35 +153,12 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
         $theoreticalUnits = $totalUnitsProduced;
     }
 
-    // Material Yield & Wastage Reconciliation Calculation
-    $diffMeters = round($totalFabricAllocated - $totalFabricFromSizes, 2);
-    $finalDeductionMeters = $totalFabricAllocated;
-
-    if ($diffMeters > 0) {
-        if ($wastageDisposition === 'returned_to_stock') {
-            // Unused cloth stays on roll/shelf -> deduct only what was needed for finished shirts
-            $finalDeductionMeters = $totalFabricFromSizes;
-            $fabricWastedMeters   = 0.0;
-            $fabricReturnedMtrs   = $diffMeters;
-            $wastageReason        = 'Leftover Uncut Fabric Returned to Shelf';
-        } elseif ($wastageDisposition === 'scrapped') {
-            // Full cloth consumed/lost in workshop -> deduct all allocated cloth
-            $finalDeductionMeters = $totalFabricAllocated;
-            $fabricWastedMeters   = $diffMeters;
-            $fabricReturnedMtrs   = 0.0;
-        } elseif ($wastageDisposition === 'split') {
-            // Partial split: some returned, some wasted
-            if ($fabricWastedMeters + $fabricReturnedMtrs <= 0) {
-                $fabricWastedMeters = $diffMeters;
-            }
-            $finalDeductionMeters = round($totalFabricFromSizes + $fabricWastedMeters, 2);
-        }
-    } else {
-        $fabricWastedMeters   = 0.0;
-        $fabricReturnedMtrs   = 0.0;
-        $wastageDisposition   = 'returned_to_stock';
-        $finalDeductionMeters = $totalFabricAllocated;
-    }
+    // Multi-Material Yield & Wastage Reconciliation Calculation
+    $reconPost = $_POST['recon'] ?? [];
+    $totalFabricDeduction = 0.0;
+    $primaryFabricWasted = 0.0;
+    $primaryFabricDisp = 'returned_to_stock';
+    $primaryFabricReason = 'Standard Consumption';
 
     if (empty($errors)) {
         try {
@@ -205,57 +182,73 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                     $theoreticalUnits,
                     $addToFinished && $finishedVariantId ? $finishedVariantId : null,
                     $tailorName ?: null,
-                    $finalDeductionMeters,
-                    $fabricWastedMeters,
-                    $wastageDisposition,
-                    $wastageReason,
+                    0.00,
+                    0.00,
+                    'returned_to_stock',
+                    'Standard Consumption',
                     $sizeBreakdownJson,
                     $notes ?: null,
                     currentUserId()
                 ]
             );
 
-            // Log detailed wastage / scrap entry if material was scrapped or returned
-            if ($diffMeters > 0) {
-                db()->insert(
-                    "INSERT INTO material_wastage_logs 
-                     (consumption_id, consumption_no, production_date, client_firm, garment_type, tailor_name, units_produced, theoretical_units, variant_id, material_name, allocated_qty, standard_needed_qty, wasted_qty, returned_qty, unit, disposition, reason, notes, created_by)
-                     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
-                    [
-                        $consumptionId,
-                        $consumptionNo,
-                        $productionDate,
-                        $clientFirm ?: null,
-                        $garmentType,
-                        $tailorName ?: null,
-                        $unitsProduced,
-                        $theoreticalUnits,
-                        $primaryFabricVariantId ?: null,
-                        $primaryFabricName ?: 'Fabric Cloth',
-                        $totalFabricAllocated,
-                        $totalFabricFromSizes,
-                        $fabricWastedMeters,
-                        $fabricReturnedMtrs,
-                        'meters',
-                        $wastageDisposition,
-                        $wastageReason,
-                        $wastageNotes ?: $notes ?: null,
-                        currentUserId()
-                    ]
-                );
-            }
-
-            // Insert detail items and deduct stock using standard ledger
+            // Process each raw material with individual reconciliation & stock deduction
             foreach ($validItems as $vit) {
-                $actualLineQtyToDeduct = $vit['qty_used'];
+                $vid = $vit['variant_id'];
+                $r = $reconPost[$vid] ?? null;
 
-                // If this is the primary fabric and leftover was returned to stock, adjust deduction
-                if ($vit['material_role'] === 'fabric' && $diffMeters > 0 && $wastageDisposition === 'returned_to_stock') {
-                    $actualLineQtyToDeduct = $totalFabricFromSizes;
-                } elseif ($vit['material_role'] === 'fabric' && $diffMeters > 0 && $wastageDisposition === 'split') {
-                    $actualLineQtyToDeduct = $finalDeductionMeters;
+                if ($r) {
+                    $alloc = (float)($r['allocated_qty'] ?? $vit['qty_used']);
+                    $stdNeeded = (float)($r['standard_needed_qty'] ?? $vit['qty_used']);
+                    $disp = sanitize($r['disposition'] ?? 'returned_to_stock');
+                    $wasted = (float)($r['wasted_qty'] ?? 0.0);
+                    $returned = (float)($r['returned_qty'] ?? 0.0);
+                    $reason = sanitize($r['reason'] ?? '');
+                    $itemNotes = sanitize($r['notes'] ?? '');
+
+                    $surplus = max(0, round($alloc - $stdNeeded, 2));
+
+                    if ($disp === 'returned_to_stock') {
+                        $actualLineQtyToDeduct = $stdNeeded;
+                        $returned = $surplus;
+                        $wasted = 0.0;
+                        if (empty($reason)) $reason = "Leftover Unused " . ucfirst($vit['material_role']) . " Returned to Stock";
+                    } elseif ($disp === 'scrapped') {
+                        $actualLineQtyToDeduct = $alloc;
+                        $wasted = $surplus;
+                        $returned = 0.0;
+                        if (empty($reason)) $reason = "Workshop Scrap / Spoilage";
+                    } elseif ($disp === 'split') {
+                        if ($wasted + $returned <= 0) {
+                            $wasted = $surplus;
+                        }
+                        $actualLineQtyToDeduct = round($stdNeeded + $wasted, 2);
+                        if (empty($reason)) $reason = "Partial Workshop Scrap";
+                    } else {
+                        $actualLineQtyToDeduct = $vit['qty_used'];
+                        $wasted = 0.0;
+                        $returned = 0.0;
+                    }
+                } else {
+                    $alloc = $vit['qty_used'];
+                    $stdNeeded = $vit['qty_used'];
+                    $actualLineQtyToDeduct = $vit['qty_used'];
+                    $wasted = 0.0;
+                    $returned = 0.0;
+                    $disp = 'returned_to_stock';
+                    $reason = 'Standard Consumption';
+                    $itemNotes = '';
                 }
 
+                // If fabric, keep track of master summary stats
+                if ($vit['material_role'] === 'fabric') {
+                    $totalFabricDeduction += $actualLineQtyToDeduct;
+                    $primaryFabricWasted   = $wasted;
+                    $primaryFabricDisp     = $disp;
+                    $primaryFabricReason   = $reason;
+                }
+
+                // Insert into consumption line items
                 db()->insert(
                     "INSERT INTO material_consumption_items 
                      (consumption_id, variant_id, material_role, qty_used, unit, notes)
@@ -278,7 +271,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
 
                 $firmInfo = $clientFirm ? " for $clientFirm" : "";
                 $batchInfo = $batchOrderNo ? " (Batch #$batchOrderNo)" : "";
-                $lossNote = ($fabricWastedMeters > 0 && $vit['material_role'] === 'fabric') ? " [Incl. {$fabricWastedMeters}m loss: {$wastageReason}]" : "";
+                $lossNote = ($wasted > 0) ? " [Incl. {$wasted} {$vit['unit']} scrap: {$reason}]" : "";
                 $movementNote = "Production: $unitsProduced $garmentType$firmInfo$batchInfo ($consumptionNo) — {$actualLineQtyToDeduct} {$vit['unit']} deducted$lossNote";
 
                 recordStockMovement(
@@ -290,7 +283,52 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                     $movementNote,
                     currentUserId()
                 );
+
+                // Log detailed wastage / scrap entry if there was a surplus or loss
+                if ($wasted > 0 || $returned > 0) {
+                    db()->insert(
+                        "INSERT INTO material_wastage_logs 
+                         (consumption_id, consumption_no, production_date, client_firm, garment_type, tailor_name, units_produced, theoretical_units, variant_id, material_role, material_name, allocated_qty, standard_needed_qty, wasted_qty, returned_qty, unit, disposition, reason, notes, created_by)
+                         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+                        [
+                            $consumptionId,
+                            $consumptionNo,
+                            $productionDate,
+                            $clientFirm ?: null,
+                            $garmentType,
+                            $tailorName ?: null,
+                            $unitsProduced,
+                            $theoreticalUnits,
+                            $vit['variant_id'],
+                            $vit['material_role'],
+                            $vit['material_name'],
+                            $alloc,
+                            $stdNeeded,
+                            $wasted,
+                            $returned,
+                            $vit['unit'],
+                            $disp,
+                            $reason,
+                            $itemNotes ?: $notes ?: null,
+                            currentUserId()
+                        ]
+                    );
+                }
             }
+
+            // Update master consumption record with actual fabric totals
+            db()->execute(
+                "UPDATE material_consumptions 
+                 SET total_fabric_meters = ?, wasted_fabric_meters = ?, wastage_disposition = ?, wastage_reason = ? 
+                 WHERE id = ?",
+                [
+                    $totalFabricDeduction ?: $totalFabricAllocated,
+                    $primaryFabricWasted,
+                    $primaryFabricDisp,
+                    $primaryFabricReason,
+                    $consumptionId
+                ]
+            );
 
             // Optional: If adding finished product to Unnatti boutique inventory
             if ($addToFinished && $finishedVariantId > 0) {
@@ -808,15 +846,15 @@ include dirname(dirname(__DIR__)) . '/includes/header.php';
             <h4 class="fk-section-title" style="margin-bottom:2px;color:#0f172a">
               <i class="fas fa-balance-scale text-warning mr-1"></i> 4. Production Yield &amp; Material Variance Reconciliation
             </h4>
-            <span style="font-size:0.8rem;color:#64748b">Live material audit: Compare theoretical standard yield vs actual finished garments &amp; trace missing cloth / trims</span>
+            <span style="font-size:0.8rem;color:#64748b">Account for raw fabric yield and shop floor trims (buttons, canvas, zips) for this batch</span>
           </div>
           <div id="yieldEfficiencyBadge"></div>
         </div>
 
-        <!-- 3 Yield Metrics Comparison Bar -->
+        <!-- 3 Yield Metrics Comparison Bar for Primary Fabric -->
         <div style="display:grid;grid-template-columns:repeat(auto-fit, minmax(200px, 1fr));gap:12px;background:#f8fafc;border:1px solid #e2e8f0;border-radius:8px;padding:14px;margin-bottom:18px">
           <div>
-            <span style="font-size:0.75rem;color:#64748b;text-transform:uppercase;font-weight:700;display:block">1. Fabric Taken / Allocated:</span>
+            <span style="font-size:0.75rem;color:#64748b;text-transform:uppercase;font-weight:700;display:block">1. Fabric Allocated:</span>
             <div style="font-size:1.25rem;font-weight:800;color:#1e40af" id="reconAllocatedDisplay">0.00 m</div>
             <small class="text-muted" id="reconAllocatedHint">~0 garments possible</small>
           </div>
@@ -832,113 +870,110 @@ include dirname(dirname(__DIR__)) . '/includes/header.php';
           </div>
         </div>
 
-        <!-- Question Container: Where did the material go? -->
-        <div id="reconQuestionBox" style="display:none">
+        <!-- Fabric Reconciliation Box (The Major Cost Item) -->
+        <div id="reconFabricBox" style="margin-bottom:18px">
           <div style="font-weight:700;font-size:0.92rem;color:#1e293b;margin-bottom:10px;display:flex;align-items:center;gap:6px">
-            <i class="fas fa-question-circle text-primary"></i> <span id="reconQuestionText">Where did the remaining cloth and trims go?</span>
+            <i class="fas fa-scroll text-primary"></i> <span id="reconFabricQuestionText">Where did the remaining cloth go?</span>
           </div>
 
-          <!-- 3 Disposition Option Cards -->
-          <div style="display:grid;grid-template-columns:repeat(auto-fit, minmax(240px, 1fr));gap:14px;margin-bottom:16px">
-            
+          <div style="display:grid;grid-template-columns:repeat(auto-fit, minmax(240px, 1fr));gap:12px;margin-bottom:12px">
             <!-- Option 1: Return Leftovers to Stock -->
-            <label class="recon-option-card active" id="cardOptReturned" onclick="selectReconDisposition('returned_to_stock')">
-              <input type="radio" name="wastage_disposition" value="returned_to_stock" checked style="margin-top:3px">
+            <label class="recon-option-card active" id="cardOptReturned" onclick="selectFabricDisposition('returned_to_stock')">
+              <input type="radio" name="fabric_disp_radio" value="returned_to_stock" checked style="margin-top:3px">
               <div>
-                <div style="font-weight:700;font-size:0.88rem;color:#047857;margin-bottom:4px">
-                  🟢 Leftover Returned to Stock
-                </div>
-                <p style="font-size:0.78rem;color:#475569;margin-bottom:6px">
-                  Tailor only cut the required uniforms. Unused cloth stays on the workshop roll / shelf.
-                </p>
-                <span class="badge" style="background:#ecfdf5;color:#047857;border:1px solid #a7f3d0;font-size:0.72rem">
-                  Deduct only exact cloth used. Leftover stays in live inventory.
-                </span>
+                <div style="font-weight:700;font-size:0.86rem;color:#047857;margin-bottom:3px">🟢 Leftover Rolled &amp; Returned to Shelf</div>
+                <small style="color:#475569;display:block;font-size:0.76rem">Unused cloth remains on roll. Deduct only exact cloth used for garments.</small>
               </div>
             </label>
 
-            <!-- Option 2: Workshop Wastage / Cutting Loss -->
-            <label class="recon-option-card" id="cardOptScrapped" onclick="selectReconDisposition('scrapped')">
-              <input type="radio" name="wastage_disposition" value="scrapped" style="margin-top:3px">
+            <!-- Option 2: Workshop Scrap / Cutting Loss -->
+            <label class="recon-option-card" id="cardOptScrapped" onclick="selectFabricDisposition('scrapped')">
+              <input type="radio" name="fabric_disp_radio" value="scrapped" style="margin-top:3px">
               <div>
-                <div style="font-weight:700;font-size:0.88rem;color:#b91c1c;margin-bottom:4px">
-                  🔴 Damaged / Wasted in Workshop
-                </div>
-                <p style="font-size:0.78rem;color:#475569;margin-bottom:6px">
-                  Full cloth was consumed or damaged in cutting/stitching. None returned to shelf.
-                </p>
-                <span class="badge" style="background:#fef2f2;color:#b91c1c;border:1px solid #fecaca;font-size:0.72rem">
-                  Deduct full cloth. Log variance to Wastage Audit Ledger.
-                </span>
+                <div style="font-weight:700;font-size:0.86rem;color:#b91c1c;margin-bottom:3px">🔴 Damaged / Wasted in Workshop</div>
+                <small style="color:#475569;display:block;font-size:0.76rem">Full cloth consumed or spoiled in cutting/stitching. Deduct full cloth &amp; log scrap.</small>
               </div>
             </label>
 
             <!-- Option 3: Partial Split -->
-            <label class="recon-option-card" id="cardOptSplit" onclick="selectReconDisposition('split')">
-              <input type="radio" name="wastage_disposition" value="split" style="margin-top:3px">
+            <label class="recon-option-card" id="cardOptSplit" onclick="selectFabricDisposition('split')">
+              <input type="radio" name="fabric_disp_radio" value="split" style="margin-top:3px">
               <div>
-                <div style="font-weight:700;font-size:0.88rem;color:#b45309;margin-bottom:4px">
-                  🟡 Partial Split (Some kept + Some wasted)
-                </div>
-                <p style="font-size:0.78rem;color:#475569;margin-bottom:6px">
-                  Some cloth was salvaged back to shelf, while another portion was damaged.
-                </p>
-                <span class="badge" style="background:#fffbeb;color:#b45309;border:1px solid #fde68a;font-size:0.72rem">
-                  Enter exact meters returned vs scrapped.
-                </span>
+                <div style="font-weight:700;font-size:0.86rem;color:#b45309;margin-bottom:3px">🟡 Partial Split</div>
+                <small style="color:#475569;display:block;font-size:0.76rem">Specify exact meters returned to shelf vs meters scrapped.</small>
               </div>
             </label>
-
           </div>
 
-          <!-- Wastage Details Sub-box (Shown when Scrapped or Split is selected) -->
-          <div id="wastageDetailsBox" style="display:none;background:#fff1f2;border:1px solid #fecdd3;border-radius:8px;padding:14px;margin-bottom:14px">
-            <div style="font-size:0.85rem;font-weight:700;color:#9f1239;margin-bottom:8px">
-              <i class="fas fa-exclamation-triangle mr-1"></i> Specify Why Material Was Lost or Damaged:
+          <!-- Fabric Scrap Details Sub-box (Shown when Scrapped or Split) -->
+          <div id="fabricWastageDetailsBox" style="display:none;background:#fff1f2;border:1px solid #fecdd3;border-radius:8px;padding:12px;margin-bottom:14px">
+            <div style="font-size:0.83rem;font-weight:700;color:#9f1239;margin-bottom:6px">
+              <i class="fas fa-exclamation-triangle mr-1"></i> Specify Why Fabric Was Lost:
             </div>
 
-            <!-- Split meters inputs (only shown when Split is selected) -->
-            <div id="splitInputsRow" style="display:none;margin-bottom:12px">
+            <!-- Split meters inputs -->
+            <div id="fabricSplitInputsRow" style="display:none;margin-bottom:10px">
               <div class="form-row" style="display:grid;grid-template-columns:1fr 1fr;gap:12px">
                 <div>
-                  <label class="form-label text-xs" style="font-weight:700;color:#047857">Meters Returned to Stock Roll (m):</label>
-                  <input type="number" step="0.05" min="0" name="fabric_returned_meters" id="reconReturnedMetersInput" class="form-control form-control-sm" value="0.00" oninput="onSplitMetersChange()">
+                  <label class="form-label text-xs" style="font-weight:700;color:#047857">Meters Returned to Shelf (m):</label>
+                  <input type="number" step="0.05" min="0" id="fabricReturnedMetersInp" class="form-control form-control-sm" value="0.00" oninput="onFabricSplitChange()">
                 </div>
                 <div>
-                  <label class="form-label text-xs" style="font-weight:700;color:#b91c1c">Meters Lost / Wasted / Scrapped (m):</label>
-                  <input type="number" step="0.05" min="0" name="fabric_wasted_meters" id="reconWastedMetersInput" class="form-control form-control-sm" value="0.00">
+                  <label class="form-label text-xs" style="font-weight:700;color:#b91c1c">Meters Scrapped / Lost (m):</label>
+                  <input type="number" step="0.05" min="0" id="fabricWastedMetersInp" class="form-control form-control-sm" value="0.00" oninput="onFabricSplitChange()">
                 </div>
               </div>
             </div>
 
-            <!-- Quick Reason Pills -->
-            <div style="margin-bottom:10px">
+            <!-- Fabric Reason Pills -->
+            <div style="margin-bottom:8px">
               <label class="form-label text-xs" style="font-weight:600;color:#4c0519">Select Primary Reason:</label>
               <div style="display:flex;gap:6px;flex-wrap:wrap">
-                <span class="mat-pill active" onclick="setWastageReason('Stitching Damage / Seam Tear / Machine Jam', this)">🧵 Stitching Damage / Machine Jam</span>
-                <span class="mat-pill" onclick="setWastageReason('Cutting Table Miscut / Pattern Defect', this)">✂️ Cutting Table Miscut</span>
-                <span class="mat-pill" onclick="setWastageReason('Mill Fabric Flaw / Stain / Shrinkage Defect', this)">⚠️ Mill Fabric Flaw / Dye Stain</span>
-                <span class="mat-pill" onclick="setWastageReason('Sample Garment / Prototype Alteration Loss', this)">👕 Sample / Prototype Loss</span>
-                <span class="mat-pill" onclick="setWastageReason('End-of-Roll Bit / Scrap Remnant', this)">✂️ End-of-Roll Remnant</span>
+                <span class="mat-pill active" onclick="setFabricReason('🧵 Stitching Damage / Machine Jam', this)">🧵 Stitching Damage / Machine Jam</span>
+                <span class="mat-pill" onclick="setFabricReason('✂️ Cutting Table Miscut', this)">✂️ Cutting Table Miscut</span>
+                <span class="mat-pill" onclick="setFabricReason('⚠️ Mill Fabric Flaw / Stain', this)">⚠️ Mill Fabric Flaw / Stain</span>
+                <span class="mat-pill" onclick="setFabricReason('✂️ End-of-Roll Remnant Bit', this)">✂️ End-of-Roll Remnant Bit</span>
+                <span class="mat-pill" onclick="setFabricReason('👕 Sample / Alteration Loss', this)">👕 Sample / Alteration Loss</span>
               </div>
-              <input type="hidden" name="wastage_reason" id="wastageReasonInput" value="Stitching Damage / Seam Tear / Machine Jam">
             </div>
 
             <div>
-              <label class="form-label text-xs" style="font-weight:600;color:#4c0519">Loss Description / Tailor Notes (Optional):</label>
-              <input type="text" name="wastage_notes" id="wastageNotesInput" class="form-control form-control-sm" placeholder="e.g. 2 shirts got tripped during collar stitching on machine #2">
+              <input type="text" id="fabricNotesInp" class="form-control form-control-sm" placeholder="Notes (e.g. 2 shirts got tripped on sewing machine #2)">
             </div>
           </div>
-
         </div>
 
-        <!-- Perfect Yield Box (shown when variance is ~0) -->
-        <div id="reconPerfectBox" style="display:none;background:#f0fdf4;border:1px solid #bbf7d0;border-radius:8px;padding:12px 16px;color:#166534;font-size:0.85rem">
-          <i class="fas fa-check-circle text-success mr-1"></i> <strong>100% Efficient Yield:</strong> Exactly required fabric utilized for finished uniforms with zero unaccounted variance.
+        <!-- Trims Compact Table (Buttons, Canvas, Zips) -->
+        <div id="reconTrimsSection" style="margin-top:16px;border-top:1px dashed #cbd5e1;padding-top:14px;display:none">
+          <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:8px">
+            <div style="font-weight:700;font-size:0.88rem;color:#1e293b;display:flex;align-items:center;gap:6px">
+              <i class="fas fa-boxes text-muted"></i> Trims &amp; Accessories Reconciliation (Buttons, Canvas, Zips)
+            </div>
+            <span class="badge" style="background:#ecfdf5;color:#047857;border:1px solid #a7f3d0;font-size:0.75rem">
+              ✓ Surplus Trims Auto-Returned to Store by Default
+            </span>
+          </div>
+
+          <div class="table-wrapper" style="overflow-x:auto">
+            <table class="table table-sm" style="width:100%;font-size:0.84rem;background:#f8fafc;border:1px solid #e2e8f0;border-radius:6px;margin-bottom:0">
+              <thead>
+                <tr style="color:#64748b;font-size:0.74rem;text-transform:uppercase">
+                  <th style="width:28%">Material Item</th>
+                  <th style="width:20%">Issued vs Std Needed</th>
+                  <th style="width:16%">Surplus</th>
+                  <th style="width:36%">Status &amp; Broken / Damaged Adjustments</th>
+                </tr>
+              </thead>
+              <tbody id="reconTrimsTableBody">
+                <!-- Dynamically populated rows -->
+              </tbody>
+            </table>
+          </div>
         </div>
 
-        <!-- Hidden inputs to pass theoretical calculation -->
+        <!-- Hidden input to pass theoretical calculation -->
         <input type="hidden" name="theoretical_units" id="reconTheoreticalUnitsInput" value="0">
+        <div id="reconHiddenInputsContainer"></div>
       </div>
 
       <div class="d-flex justify-between align-center mt-3 pt-3" style="border-top:1px solid #e2e8f0;padding-top:18px">
@@ -1325,26 +1360,162 @@ function removeMaterialRow(idx) {
   calcVarianceReconciliation();
 }
 
-// ── Live Yield Variance & Wastage Reconciliation Engine ──────────────────────
+// ── Streamlined Boutique Yield Variance & Trims Reconciliation Engine ──────
+let currentFabricVarId = null;
+let currentFabricDiff = 0.0;
+let currentFabricDisp = 'returned_to_stock';
+let currentFabricReason = '🧵 Stitching Damage / Machine Jam';
+
+function selectFabricDisposition(disp) {
+  currentFabricDisp = disp;
+  ['returned_to_stock', 'scrapped', 'split'].forEach(d => {
+    const card = document.getElementById(`cardOpt${d === 'returned_to_stock' ? 'Returned' : (d === 'scrapped' ? 'Scrapped' : 'Split')}`);
+    if (card) {
+      card.classList.toggle('active', d === disp);
+      const radio = card.querySelector('input[type="radio"]');
+      if (radio) radio.checked = (d === disp);
+    }
+  });
+
+  const detailsBox = document.getElementById('fabricWastageDetailsBox');
+  const splitRow = document.getElementById('fabricSplitInputsRow');
+  const retInp = document.getElementById('fabricReturnedMetersInp');
+  const wstInp = document.getElementById('fabricWastedMetersInp');
+
+  if (disp === 'returned_to_stock') {
+    if (detailsBox) detailsBox.style.display = 'none';
+    if (splitRow) splitRow.style.display = 'none';
+    if (retInp) retInp.value = currentFabricDiff.toFixed(2);
+    if (wstInp) wstInp.value = '0.00';
+  } else if (disp === 'scrapped') {
+    if (detailsBox) detailsBox.style.display = 'block';
+    if (splitRow) splitRow.style.display = 'none';
+    if (retInp) retInp.value = '0.00';
+    if (wstInp) wstInp.value = currentFabricDiff.toFixed(2);
+  } else if (disp === 'split') {
+    if (detailsBox) detailsBox.style.display = 'block';
+    if (splitRow) splitRow.style.display = 'block';
+    if (retInp && parseFloat(retInp.value) === 0 && wstInp && parseFloat(wstInp.value) === 0) {
+      wstInp.value = currentFabricDiff.toFixed(2);
+      retInp.value = '0.00';
+    }
+  }
+  syncReconHiddenInputs();
+}
+
+function setFabricReason(reason, el) {
+  currentFabricReason = reason;
+  if (el && el.parentElement) {
+    el.parentElement.querySelectorAll('.mat-pill').forEach(p => p.classList.remove('active'));
+    el.classList.add('active');
+  }
+  syncReconHiddenInputs();
+}
+
+function onFabricSplitChange() {
+  syncReconHiddenInputs();
+}
+
+function onTrimDamageInput(vid, surplus) {
+  const wstInp = document.getElementById(`trimWastedInp_${vid}`);
+  const wst = Math.min(surplus, Math.max(0, parseFloat(wstInp?.value) || 0));
+  const ret = Math.max(0, surplus - wst);
+  const statusEl = document.getElementById(`trimStatusBadge_${vid}`);
+
+  if (statusEl) {
+    if (wst > 0) {
+      statusEl.innerHTML = `
+        <span style="color:#b91c1c;font-weight:700"><i class="fas fa-trash-alt text-xs"></i> ${wst} broken/scrapped</span>
+        <span class="mx-1">·</span>
+        <span style="color:#047857;font-weight:700"><i class="fas fa-undo text-xs"></i> ${ret} returned</span>
+      `;
+    } else {
+      statusEl.innerHTML = `<span style="color:#047857;font-weight:700"><i class="fas fa-check text-xs"></i> All ${surplus} Returned to Drawer</span>`;
+    }
+  }
+  syncReconHiddenInputs();
+}
+
+let activeReconItems = [];
+
 function calcVarianceReconciliation() {
   const card = document.getElementById('yieldReconciliationCard');
   if (!card) return;
 
   const totalUnits = parseInt(document.getElementById('formUnitsProduced')?.value, 10) || 0;
   const clothNeeded = parseFloat(document.getElementById('totalSizeClothDisplay')?.textContent) || 0;
+  const uCat = (document.getElementById('formUniformCategory')?.value || document.getElementById('formGarmentType')?.value || '').toLowerCase();
 
-  // Find total cloth fabric allocated in Section 3
-  let fabricAllocated = 0.0;
   const matRows = document.querySelectorAll('#materialRowsContainer tr:not(#materialEmptyPlaceholder)');
+  if (totalUnits <= 0 || matRows.length === 0) {
+    card.style.display = 'none';
+    return;
+  }
+
+  activeReconItems = [];
+  let fabricAllocated = 0.0;
+  let primaryFabVid = null;
+  let primaryFabName = '';
+
   matRows.forEach(tr => {
     const roleSel = tr.querySelector('select[name*="[material_role]"]');
+    const varSel = tr.querySelector('select[name*="[variant_id]"]');
     const qtyInp = tr.querySelector('.consumed-qty-input');
-    if (roleSel && roleSel.value === 'fabric') {
-      fabricAllocated += parseFloat(qtyInp?.value) || 0;
+    const unitInp = tr.querySelector('input[name*="[unit]"]');
+
+    const vId = varSel ? parseInt(varSel.value, 10) : 0;
+    const role = roleSel ? roleSel.value : 'other';
+    const allocQty = parseFloat(qtyInp?.value) || 0;
+    const unit = unitInp ? unitInp.value : 'units';
+
+    if (!vId || allocQty <= 0) return;
+
+    const matObj = ALL_RAW_MATERIALS.find(m => String(m.id) === String(vId));
+    const matName = matObj ? matObj.material_name : (varSel.options[varSel.selectedIndex]?.text || 'Material');
+
+    let stdNeeded = allocQty;
+
+    if (role === 'fabric') {
+      fabricAllocated += allocQty;
+      if (!primaryFabVid) {
+        primaryFabVid = vId;
+        primaryFabName = matName;
+      }
+      stdNeeded = clothNeeded > 0 ? clothNeeded : (totalUnits * 1.70);
+    } else if (role === 'button') {
+      let btnRate = 10;
+      if (uCat.includes('full sleeve')) btnRate = 11;
+      else if (uCat.includes('half sleeve')) btnRate = 8;
+      else if (uCat.includes('apron')) btnRate = 5;
+      else if (uCat.includes('polo') || uCat.includes('t-shirt') || uCat.includes('tshirt')) btnRate = 3;
+      else if (uCat.includes('trouser') || uCat.includes('pant')) btnRate = 0;
+      stdNeeded = totalUnits * btnRate;
+    } else if (role === 'zipper' || role === 'hook') {
+      stdNeeded = totalUnits * 1;
+    } else {
+      const mLow = matName.toLowerCase();
+      if (mLow.includes('canvas') || mLow.includes('interlining') || mLow.includes('collar') || mLow.includes('waist')) {
+        stdNeeded = totalUnits * 1;
+      } else {
+        stdNeeded = allocQty;
+      }
     }
+
+    stdNeeded = Math.round(stdNeeded * 100) / 100;
+    const diff = Math.round((allocQty - stdNeeded) * 100) / 100;
+
+    activeReconItems.push({
+      variantId: vId,
+      role: role,
+      name: matName,
+      unit: unit,
+      allocated: allocQty,
+      stdNeeded: stdNeeded,
+      diff: diff
+    });
   });
 
-  if (totalUnits <= 0 || fabricAllocated <= 0) {
+  if (activeReconItems.length === 0) {
     card.style.display = 'none';
     return;
   }
@@ -1354,102 +1525,143 @@ function calcVarianceReconciliation() {
   // Average cloth norm per garment
   const avgNorm = totalUnits > 0 ? (clothNeeded / totalUnits) : 1.70;
   const theoreticalUnits = avgNorm > 0 ? Math.floor(fabricAllocated / avgNorm) : totalUnits;
-  const diffMeters = Math.round((fabricAllocated - clothNeeded) * 100) / 100;
+  const fabricDiff = Math.round((fabricAllocated - clothNeeded) * 100) / 100;
   const missingGarments = theoreticalUnits > totalUnits ? (theoreticalUnits - totalUnits) : 0;
 
-  // Update DOM displays
+  currentFabricVarId = primaryFabVid;
+  currentFabricDiff = Math.max(0, fabricDiff);
+
+  // Update top summary bar
   document.getElementById('reconAllocatedDisplay').textContent = fabricAllocated.toFixed(2) + ' m';
   document.getElementById('reconAllocatedHint').textContent = `~${theoreticalUnits} uniforms possible at standard norm`;
-
   document.getElementById('reconActualDisplay').textContent = totalUnits + ' pcs';
   document.getElementById('reconActualNeededHint').textContent = `Requires ${clothNeeded.toFixed(2)} m cloth`;
-
-  document.getElementById('reconVarianceDisplay').textContent = (diffMeters >= 0 ? '+' : '') + diffMeters.toFixed(2) + ' m';
+  document.getElementById('reconVarianceDisplay').textContent = (fabricDiff >= 0 ? '+' : '') + fabricDiff.toFixed(2) + ' m';
+  document.getElementById('reconVarianceGarmentsHint').textContent = missingGarments > 0 ? `~${missingGarments} uniforms worth of cloth difference` : 'Standard cutting yield';
   document.getElementById('reconTheoreticalUnitsInput').value = theoreticalUnits;
 
-  const badgeEl = document.getElementById('yieldEfficiencyBadge');
-  const questionBox = document.getElementById('reconQuestionBox');
-  const perfectBox = document.getElementById('reconPerfectBox');
-
-  if (diffMeters > 0) {
-    // Unaccounted fabric difference
-    document.getElementById('reconVarianceGarmentsHint').textContent = `~${missingGarments} uniforms worth of cloth unaccounted for`;
-    document.getElementById('reconQuestionText').textContent = `Where did the remaining ${diffMeters.toFixed(2)} meters of cloth go?`;
-
-    badgeEl.innerHTML = `<span class="badge" style="background:#fffbeb;color:#b45309;border:1px solid #fde68a;font-size:0.82rem;font-weight:700"><i class="fas fa-exclamation-circle mr-1"></i> ${diffMeters.toFixed(2)}m Variance (${missingGarments} pcs difference)</span>`;
-    
-    questionBox.style.display = 'block';
-    perfectBox.style.display = 'none';
-
-    // Auto update default split wasted / returned inputs
-    const wastedInp = document.getElementById('reconWastedMetersInput');
-    const returnedInp = document.getElementById('reconReturnedMetersInput');
-    if (wastedInp && parseFloat(wastedInp.value) === 0) wastedInp.value = diffMeters.toFixed(2);
-    if (returnedInp && parseFloat(returnedInp.value) === 0) returnedInp.value = '0.00';
-
-  } else if (Math.abs(diffMeters) <= 0.05) {
-    // Exact standard yield
-    document.getElementById('reconVarianceGarmentsHint').textContent = `100% exact yield`;
-    badgeEl.innerHTML = `<span class="badge" style="background:#ecfdf5;color:#047857;border:1px solid #a7f3d0;font-size:0.82rem;font-weight:700"><i class="fas fa-check-circle mr-1"></i> 100% Exact Standard Yield</span>`;
-    questionBox.style.display = 'none';
-    perfectBox.style.display = 'block';
-  } else {
-    // Efficient cutting (less fabric used than standard norm)
-    document.getElementById('reconVarianceGarmentsHint').textContent = `High efficiency cut (saved ${Math.abs(diffMeters).toFixed(2)}m)`;
-    badgeEl.innerHTML = `<span class="badge" style="background:#eff6ff;color:#1e40af;border:1px solid #bfdbfe;font-size:0.82rem;font-weight:700"><i class="fas fa-bolt mr-1"></i> High Efficiency (Saved ${Math.abs(diffMeters).toFixed(2)}m)</span>`;
-    questionBox.style.display = 'none';
-    perfectBox.style.display = 'block';
-    perfectBox.innerHTML = `<i class="fas fa-bolt text-primary mr-1"></i> <strong>High Cut Efficiency:</strong> ${totalUnits} uniforms produced using only ${fabricAllocated.toFixed(2)}m fabric (avg ${(fabricAllocated / totalUnits).toFixed(2)}m/pc vs ${avgNorm.toFixed(2)}m standard norm).`;
+  // Fabric box prompt
+  const fabricPrompt = document.getElementById('reconFabricQuestionText');
+  if (fabricPrompt) {
+    fabricPrompt.textContent = fabricDiff > 0 ? `Where did the remaining ${fabricDiff.toFixed(2)} meters of cloth go?` : `Fabric cutting conforms to standard yield (${fabricAllocated.toFixed(2)}m used).`;
   }
+
+  // Populate Trims Table
+  const trimsSection = document.getElementById('reconTrimsSection');
+  const trimsTbody = document.getElementById('reconTrimsTableBody');
+  const trimItems = activeReconItems.filter(it => it.role !== 'fabric');
+
+  if (trimItems.length > 0 && trimsSection && trimsTbody) {
+    trimsSection.style.display = 'block';
+    trimsTbody.innerHTML = '';
+
+    trimItems.forEach(it => {
+      const vid = it.variantId;
+      const surplus = Math.max(0, it.diff);
+      const isSurplus = surplus > 0;
+
+      let roleIcon = 'fas fa-box';
+      if (it.role === 'button') roleIcon = 'fas fa-circle';
+      else if (it.role === 'zipper') roleIcon = 'fas fa-barcode';
+      else if (it.role === 'hook') roleIcon = 'fas fa-link';
+      else if (it.name.toLowerCase().includes('canvas')) roleIcon = 'fas fa-layer-group';
+
+      const tr = document.createElement('tr');
+      tr.style.background = '#ffffff';
+      tr.innerHTML = `
+        <td style="font-weight:700;color:#0f172a;vertical-align:middle">
+          <i class="${roleIcon} text-muted mr-1" style="font-size:0.8rem"></i> ${escapeHtml(it.name)}
+        </td>
+        <td style="vertical-align:middle;color:#475569">
+          <strong>${it.allocated}</strong> issued · <strong>${it.stdNeeded}</strong> needed
+        </td>
+        <td style="vertical-align:middle">
+          ${isSurplus ? `<span class="badge" style="background:#fffbeb;color:#b45309;border:1px solid #fde68a;font-weight:700">+${surplus} ${it.unit}</span>` : `<span class="badge badge-light">0 variance</span>`}
+        </td>
+        <td style="vertical-align:middle">
+          ${isSurplus ? `
+            <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap">
+              <span id="trimStatusBadge_${vid}" style="font-size:0.78rem">
+                <span style="color:#047857;font-weight:700"><i class="fas fa-check text-xs"></i> All ${surplus} Returned to Drawer</span>
+              </span>
+              <div style="display:flex;align-items:center;gap:4px">
+                <span style="font-size:0.72rem;color:#b91c1c;font-weight:600">Broken:</span>
+                <input type="number" step="1" min="0" max="${surplus}" id="trimWastedInp_${vid}" class="form-control form-control-sm text-center" value="0" placeholder="0" style="width:65px;font-weight:700;padding:2px 4px;font-size:0.8rem" oninput="onTrimDamageInput(${vid}, ${surplus})">
+              </div>
+            </div>
+          ` : `<span class="text-success text-xs font-weight-bold">✓ Standard Usage</span>`}
+        </td>
+      `;
+      trimsTbody.appendChild(tr);
+    });
+  } else if (trimsSection) {
+    trimsSection.style.display = 'none';
+  }
+
+  syncReconHiddenInputs();
 }
 
-function selectReconDisposition(disp) {
-  const cards = {
-    'returned_to_stock': document.getElementById('cardOptReturned'),
-    'scrapped': document.getElementById('cardOptScrapped'),
-    'split': document.getElementById('cardOptSplit')
-  };
+function syncReconHiddenInputs() {
+  const container = document.getElementById('reconHiddenInputsContainer');
+  if (!container) return;
+  container.innerHTML = '';
 
-  Object.keys(cards).forEach(k => {
-    if (cards[k]) {
-      cards[k].classList.toggle('active', k === disp);
-      const radio = cards[k].querySelector('input[type="radio"]');
-      if (radio) radio.checked = (k === disp);
+  activeReconItems.forEach(it => {
+    const vid = it.variantId;
+    let disp = 'returned_to_stock';
+    let wasted = 0.0;
+    let returned = Math.max(0, it.diff);
+    let reason = 'Standard Usage';
+    let notes = '';
+
+    if (it.role === 'fabric') {
+      disp = currentFabricDisp;
+      if (disp === 'returned_to_stock') {
+        wasted = 0.0;
+        returned = currentFabricDiff;
+        reason = 'Leftover Uncut Fabric Returned to Shelf';
+      } else if (disp === 'scrapped') {
+        wasted = currentFabricDiff;
+        returned = 0.0;
+        reason = currentFabricReason;
+      } else if (disp === 'split') {
+        returned = parseFloat(document.getElementById('fabricReturnedMetersInp')?.value) || 0;
+        wasted = parseFloat(document.getElementById('fabricWastedMetersInp')?.value) || 0;
+        reason = currentFabricReason;
+      }
+      notes = document.getElementById('fabricNotesInp')?.value || '';
+    } else {
+      // Trim item
+      const wstInp = document.getElementById(`trimWastedInp_${vid}`);
+      const wstVal = parseFloat(wstInp?.value) || 0;
+      if (wstVal > 0) {
+        disp = (wstVal >= it.diff) ? 'scrapped' : 'split';
+        wasted = wstVal;
+        returned = Math.max(0, it.diff - wstVal);
+        reason = it.role === 'button' ? '🔘 Button Press Shatter / Crack' : (it.name.toLowerCase().includes('canvas') ? '🔥 Heat Fusing Bubble / Scorch' : 'Workshop Scrap / Spoilage');
+        notes = `${wstVal} ${it.unit} damaged during tailoring`;
+      } else {
+        disp = 'returned_to_stock';
+        wasted = 0.0;
+        returned = Math.max(0, it.diff);
+        reason = `Leftover Unused ${it.role} Returned to Store`;
+      }
     }
+
+    container.innerHTML += `
+      <input type="hidden" name="recon[${vid}][variant_id]" value="${vid}">
+      <input type="hidden" name="recon[${vid}][material_role]" value="${it.role}">
+      <input type="hidden" name="recon[${vid}][material_name]" value="${escapeHtml(it.name)}">
+      <input type="hidden" name="recon[${vid}][allocated_qty]" value="${it.allocated}">
+      <input type="hidden" name="recon[${vid}][standard_needed_qty]" value="${it.stdNeeded}">
+      <input type="hidden" name="recon[${vid}][unit]" value="${it.unit}">
+      <input type="hidden" name="recon[${vid}][disposition]" value="${disp}">
+      <input type="hidden" name="recon[${vid}][wasted_qty]" value="${wasted.toFixed(2)}">
+      <input type="hidden" name="recon[${vid}][returned_qty]" value="${returned.toFixed(2)}">
+      <input type="hidden" name="recon[${vid}][reason]" value="${escapeHtml(reason)}">
+      <input type="hidden" name="recon[${vid}][notes]" value="${escapeHtml(notes)}">
+    `;
   });
-
-  const detailsBox = document.getElementById('wastageDetailsBox');
-  const splitInputs = document.getElementById('splitInputsRow');
-
-  if (disp === 'scrapped') {
-    if (detailsBox) detailsBox.style.display = 'block';
-    if (splitInputs) splitInputs.style.display = 'none';
-  } else if (disp === 'split') {
-    if (detailsBox) detailsBox.style.display = 'block';
-    if (splitInputs) splitInputs.style.display = 'block';
-  } else {
-    if (detailsBox) detailsBox.style.display = 'none';
-    if (splitInputs) splitInputs.style.display = 'none';
-  }
-}
-
-function setWastageReason(reason, el) {
-  const inp = document.getElementById('wastageReasonInput');
-  if (inp) inp.value = reason;
-  if (el && el.parentElement) {
-    el.parentElement.querySelectorAll('.mat-pill').forEach(p => p.classList.remove('active'));
-    el.classList.add('active');
-  }
-}
-
-function onSplitMetersChange() {
-  const totalDiff = parseFloat(document.getElementById('reconVarianceDisplay')?.textContent) || 0;
-  const returned = parseFloat(document.getElementById('reconReturnedMetersInput')?.value) || 0;
-  const wastedInp = document.getElementById('reconWastedMetersInput');
-  if (wastedInp && totalDiff > 0) {
-    const remainingWasted = Math.max(0, totalDiff - returned);
-    wastedInp.value = remainingWasted.toFixed(2);
-  }
 }
 
 function escapeHtml(str) {
