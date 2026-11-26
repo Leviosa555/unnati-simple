@@ -56,16 +56,26 @@ function quickSizeSkuSegment($size) {
 try {
     db()->beginTransaction();
 
+    // 0. Handle optional image upload
+    $imageName = null;
+    if (!empty($_FILES['image']['name'])) {
+        $uploaded = uploadImage($_FILES['image'], UPLOAD_PATH . 'products/', 'mat_');
+        if ($uploaded) {
+            $imageName = $uploaded;
+        }
+    }
+
     // 1. Insert into products
     $productId = db()->insert(
-        "INSERT INTO products (category_id, subcategory_id, item_type, name, brand, description, status, created_by)
-         VALUES (?, ?, 'material', ?, ?, ?, 'active', ?)",
+        "INSERT INTO products (category_id, subcategory_id, item_type, name, brand, description, image, status, created_by)
+         VALUES (?, ?, 'material', ?, ?, ?, ?, 'active', ?)",
         [
             $categoryId ?: null,
             $subCatId ?: null,
             $name,
             $materialType ?: null,
             $description ?: null,
+            $imageName,
             currentUserId()
         ]
     );
@@ -103,6 +113,8 @@ try {
 
     logActivity("Quick-created material: $name (SKU: $sku)", 'products', $productId, 'product');
 
+    $imageUrl = $imageName && file_exists(UPLOAD_PATH . 'products/' . $imageName) ? APP_URL . '/uploads/products/' . $imageName : '';
+
     jsonSuccess([
         'id'                      => (int)$variantId,
         'product_id'              => (int)$productId,
@@ -110,6 +122,8 @@ try {
         'name'                    => $name,
         'brand'                   => $materialType,
         'material_type'           => $materialType,
+        'image'                   => $imageName,
+        'image_url'               => $imageUrl,
         'category_name'           => $catRow['name'] ?? '',
         'subcategory_name'        => $subCatRow['name'] ?? '',
         'size'                    => $size,

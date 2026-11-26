@@ -9,7 +9,7 @@ $purchase = db()->fetchOne("SELECT p.*, u.full_name AS created_by_name FROM purc
 if (!$purchase) { $_SESSION['flash_error']='Purchase not found.'; header('Location:'.APP_URL.'/admin/purchases/index.php'); exit; }
 
 $items = db()->fetchAll(
-    "SELECT pi.*, pv.sku, pv.size, pr.name AS product_name, pr.brand AS material_type,
+    "SELECT pi.*, pv.sku, pv.size, pr.name AS product_name, pr.brand AS material_type, pr.image,
             c.name AS category_name, sc.name AS subcategory_name
      FROM purchase_items pi
      JOIN product_variants pv ON pi.variant_id=pv.id
@@ -74,10 +74,19 @@ include dirname(dirname(__DIR__)) . '/includes/header.php';
             <td><?= $i+1 ?></td>
             <td><span class="sku-badge"><?= e($item['sku']) ?></span></td>
             <td>
-              <div style="font-weight:600"><?= e($item['product_name']) ?></div>
-              <?php if (!empty($item['material_type'])): ?>
-              <small class="text-muted"><i class="fas fa-tag"></i> <?= e($item['material_type']) ?></small>
-              <?php endif; ?>
+              <div style="display:flex;align-items:center;gap:10px">
+                <?php if (!empty($item['image']) && file_exists(UPLOAD_PATH . 'products/' . $item['image'])): ?>
+                  <img src="<?= APP_URL ?>/uploads/products/<?= e($item['image']) ?>" style="width:38px;height:38px;border-radius:6px;object-fit:cover;border:1px solid #cbd5e1" alt="">
+                <?php else: ?>
+                  <div style="width:38px;height:38px;border-radius:6px;background:#f8fafc;border:1px dashed #cbd5e1;display:flex;align-items:center;justify-content:center;color:#94a3b8;font-size:0.95rem"><i class="fas fa-boxes"></i></div>
+                <?php endif; ?>
+                <div>
+                  <div style="font-weight:600"><?= e($item['product_name']) ?></div>
+                  <?php if (!empty($item['material_type'])): ?>
+                  <small class="text-muted"><i class="fas fa-tag"></i> <?= e($item['material_type']) ?></small>
+                  <?php endif; ?>
+                </div>
+              </div>
             </td>
             <td>
               <?php if (!empty($item['category_name'])): ?>

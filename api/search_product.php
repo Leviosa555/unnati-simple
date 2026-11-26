@@ -40,7 +40,7 @@ if (strlen($q) < 1) {
                 pv.selling_price, pv.purchase_price_with_gst,
                 pv.sales_gst_pct, pv.purchase_gst_pct, pv.profit_markup_pct,
                 pv.purchase_price, pv.tag_price,
-                p.name, p.brand, p.item_type,
+                p.name, p.brand, p.item_type, p.image,
                 c.name AS category_name,
                 sc.name AS subcategory_name
          FROM product_variants pv
@@ -59,7 +59,7 @@ if (strlen($q) < 1) {
                 pv.selling_price, pv.purchase_price_with_gst,
                 pv.sales_gst_pct, pv.purchase_gst_pct, pv.profit_markup_pct,
                 pv.purchase_price, pv.tag_price,
-                p.name, p.brand, p.item_type,
+                p.name, p.brand, p.item_type, p.image,
                 c.name AS category_name,
                 sc.name AS subcategory_name
          FROM product_variants pv
@@ -76,12 +76,18 @@ if (strlen($q) < 1) {
 }
 
 $formatted = array_map(function($r) {
+    $imgUrl = '';
+    if (!empty($r['image']) && file_exists(UPLOAD_PATH . 'products/' . $r['image'])) {
+        $imgUrl = APP_URL . '/uploads/products/' . $r['image'];
+    }
     return [
         'id'                       => (int)$r['id'],
         'sku'                      => $r['sku'],
         'name'                     => $r['name'],
         'brand'                    => $r['brand'] ?? '',
         'item_type'                => $r['item_type'] ?? 'product',
+        'image'                    => $r['image'] ?? null,
+        'image_url'                => $imgUrl,
         'category_name'            => $r['category_name'] ?? '',
         'subcategory_name'         => $r['subcategory_name'] ?? '',
         'size'                     => $r['size'],

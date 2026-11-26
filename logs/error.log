@@ -460,3 +460,290 @@ Stack trace:
 [25-Nov-2026 15:53:26 Asia/Kolkata] PHP Warning:  session_start(): Failed to read session data: files (path: \xampp\tmp) in H:\xampp\htdocs\unnatti\config\config.php on line 58
 [25-Nov-2026 15:54:03 Asia/Kolkata] DB Connection Error: SQLSTATE[HY000] [2002] An attempt was made to access a socket in a way forbidden by its access permissions
 [25-Nov-2026 16:29:52 Asia/Kolkata] PHP Warning:  Undefined array key "pages" in H:\xampp\htdocs\unnatti\admin\purchases\materials.php on line 543
+[25-Nov-2026 17:30:24 Asia/Kolkata] PHP Warning:  Undefined array key "pages" in H:\xampp\htdocs\unnatti\admin\purchases\materials.php on line 543
+[25-Nov-2026 17:31:06 Asia/Kolkata] PHP Warning:  Undefined array key "pages" in H:\xampp\htdocs\unnatti\admin\purchases\materials.php on line 543
+[25-Nov-2026 18:01:49 Asia/Kolkata] PHP Warning:  Undefined array key "pages" in H:\xampp\htdocs\unnatti\admin\purchases\materials.php on line 543
+[25-Nov-2026 18:01:59 Asia/Kolkata] PHP Warning:  Undefined array key "pages" in H:\xampp\htdocs\unnatti\admin\purchases\materials.php on line 543
+[25-Nov-2026 18:12:49 Asia/Kolkata] PHP Warning:  Undefined array key "pages" in H:\xampp\htdocs\unnatti\admin\purchases\materials.php on line 543
+[25-Nov-2026 23:05:05 Asia/Kolkata] PHP Fatal error:  Uncaught PDOException: SQLSTATE[42S02]: Base table or view not found: 1146 Table 'mini_erp.consumption_items' doesn't exist in H:\xampp\htdocs\unnatti\config\database.php:46
+Stack trace:
+#0 H:\xampp\htdocs\unnatti\config\database.php(46): PDO->prepare('SELECT * FROM c...')
+#1 H:\xampp\htdocs\unnatti\config\database.php(58): Database->query('SELECT * FROM c...', Array)
+#2 C:\Users\MOHAMMED\.gemini\antigravity\brain\f2deede5-603b-481a-b06a-7c1a56e72df1\scratch\check_consumptions.php(13): Database->fetchAll('SELECT * FROM c...', Array)
+#3 {main}
+  thrown in H:\xampp\htdocs\unnatti\config\database.php on line 46
+[25-Nov-2026 23:25:29 Asia/Kolkata] PHP Warning:  Undefined array key "pages" in H:\xampp\htdocs\unnatti\admin\purchases\materials.php on line 543
+[25-Nov-2026 23:28:42 Asia/Kolkata] PHP Warning:  Undefined array key "pages" in H:\xampp\htdocs\unnatti\admin\purchases\materials.php on line 543
+[25-Nov-2026 23:28:54 Asia/Kolkata] PHP Warning:  Undefined array key "pages" in H:\xampp\htdocs\unnatti\admin\purchases\materials.php on line 543
+[26-Nov-2026 00:41:26 Asia/Kolkata] PHP Warning:  Undefined array key "pages" in H:\xampp\htdocs\unnatti\admin\purchases\materials.php on line 543
+[26-Nov-2026 00:49:44 Asia/Kolkata] PHP Warning:  Undefined array key "pages" in H:\xampp\htdocs\unnatti\admin\purchases\materials.php on line 543
+[26-Nov-2026 00:50:21 Asia/Kolkata] PHP Warning:  Undefined array key "pages" in H:\xampp\htdocs\unnatti\admin\purchases\materials.php on line 543
+[26-Nov-2026 01:20:35 Asia/Kolkata] PHP Warning:  session_start(): open(\xampp\tmp\sess_f358f2f0fb7e1adb89acb0622f6e35ca, O_RDWR) failed: Permission denied (13) in H:\xampp\htdocs\unnatti\config\config.php on line 58
+[26-Nov-2026 01:20:35 Asia/Kolkata] PHP Warning:  session_start(): Failed to read session data: files (path: \xampp\tmp) in H:\xampp\htdocs\unnatti\config\config.php on line 58
+[26-Nov-2026 01:20:35 Asia/Kolkata] DB Connection Error: SQLSTATE[HY000] [2002] An attempt was made to access a socket in a way forbidden by its access permissions
+[26-Nov-2026 01:50:39 Asia/Kolkata] PHP Warning:  session_start(): open(\xampp\tmp\sess_aa06b2c4fc85e79582383260f9d5111c, O_RDWR) failed: Permission denied (13) in H:\xampp\htdocs\unnatti\config\config.php on line 58
+[26-Nov-2026 01:50:39 Asia/Kolkata] PHP Warning:  session_start(): Failed to read session data: files (path: \xampp\tmp) in H:\xampp\htdocs\unnatti\config\config.php on line 58
+[26-Nov-2026 01:50:39 Asia/Kolkata] DB Connection Error: SQLSTATE[HY000] [2002] An attempt was made to access a socket in a way forbidden by its access permissions
+[26-Nov-2026 02:06:15 Asia/Kolkata] PHP Warning:  Undefined array key "quantity" in H:\xampp\htdocs\unnatti\scratch\check_movements.php on line 14
+[26-Nov-2026 02:06:15 Asia/Kolkata] PHP Warning:  Undefined array key "quantity" in H:\xampp\htdocs\unnatti\scratch\check_movements.php on line 14
+[26-Nov-2026 02:06:15 Asia/Kolkata] PHP Warning:  Undefined array key "quantity" in H:\xampp\htdocs\unnatti\scratch\check_movements.php on line 14
+[26-Nov-2026 02:06:15 Asia/Kolkata] PHP Warning:  Undefined array key "quantity" in H:\xampp\htdocs\unnatti\scratch\check_movements.php on line 14
+[26-Nov-2026 02:06:15 Asia/Kolkata] PHP Warning:  Undefined array key "quantity" in H:\xampp\htdocs\unnatti\scratch\check_movements.php on line 14
+[26-Nov-2026 02:06:15 Asia/Kolkata] PHP Warning:  Undefined array key "quantity" in H:\xampp\htdocs\unnatti\scratch\check_movements.php on line 14
+[26-Nov-2026 02:06:15 Asia/Kolkata] PHP Warning:  Undefined array key "quantity" in H:\xampp\htdocs\unnatti\scratch\check_movements.php on line 14
+[26-Nov-2026 02:06:15 Asia/Kolkata] PHP Warning:  Undefined array key "quantity" in H:\xampp\htdocs\unnatti\scratch\check_movements.php on line 14
+[26-Nov-2026 02:06:15 Asia/Kolkata] PHP Warning:  Undefined array key "quantity" in H:\xampp\htdocs\unnatti\scratch\check_movements.php on line 14
+[26-Nov-2026 02:07:59 Asia/Kolkata] PHP Warning:  Undefined array key "quantity" in H:\xampp\htdocs\unnatti\scratch\check_prod_movements.php on line 8
+[26-Nov-2026 02:07:59 Asia/Kolkata] PHP Warning:  Undefined array key "quantity" in H:\xampp\htdocs\unnatti\scratch\check_prod_movements.php on line 8
+[26-Nov-2026 02:08:52 Asia/Kolkata] PHP Fatal error:  Uncaught PDOException: There is no active transaction in H:\xampp\htdocs\unnatti\config\database.php:84
+Stack trace:
+#0 H:\xampp\htdocs\unnatti\config\database.php(84): PDO->rollBack()
+#1 H:\xampp\htdocs\unnatti\scratch\reset_stock_and_production.php(39): Database->rollback()
+#2 {main}
+  thrown in H:\xampp\htdocs\unnatti\config\database.php on line 84
+[26-Nov-2026 02:13:06 Asia/Kolkata] PHP Warning:  Undefined array key "pages" in H:\xampp\htdocs\unnatti\admin\purchases\materials.php on line 562
+[26-Nov-2026 02:19:42 Asia/Kolkata] PHP Warning:  Undefined array key "pages" in H:\xampp\htdocs\unnatti\admin\purchases\materials.php on line 562
+[26-Nov-2026 02:20:30 Asia/Kolkata] PHP Warning:  Undefined array key "pages" in H:\xampp\htdocs\unnatti\admin\purchases\materials.php on line 562
+[26-Nov-2026 02:20:41 Asia/Kolkata] PHP Warning:  Undefined array key "pages" in H:\xampp\htdocs\unnatti\admin\purchases\materials.php on line 562
+[26-Nov-2026 02:20:44 Asia/Kolkata] PHP Warning:  Undefined array key "pages" in H:\xampp\htdocs\unnatti\admin\purchases\materials.php on line 562
+[26-Nov-2026 02:22:27 Asia/Kolkata] PHP Warning:  Undefined array key "pages" in H:\xampp\htdocs\unnatti\admin\purchases\materials.php on line 562
+[26-Nov-2026 13:34:33 Asia/Kolkata] PHP Warning:  Undefined array key "pages" in H:\xampp\htdocs\unnatti\admin\purchases\materials.php on line 562
+[26-Nov-2026 13:37:49 Asia/Kolkata] PHP Warning:  Undefined array key "pages" in H:\xampp\htdocs\unnatti\admin\purchases\materials.php on line 562
+[26-Nov-2026 14:52:17 Asia/Kolkata] PHP Parse error:  Unmatched '}' in H:\xampp\htdocs\unnatti\includes\functions.php on line 447
+[26-Nov-2026 14:52:24 Asia/Kolkata] PHP Parse error:  Unmatched '}' in H:\xampp\htdocs\unnatti\includes\functions.php on line 447
+[26-Nov-2026 14:52:25 Asia/Kolkata] PHP Parse error:  Unmatched '}' in H:\xampp\htdocs\unnatti\includes\functions.php on line 447
+[26-Nov-2026 14:52:26 Asia/Kolkata] PHP Parse error:  Unmatched '}' in H:\xampp\htdocs\unnatti\includes\functions.php on line 447
+[26-Nov-2026 14:52:26 Asia/Kolkata] PHP Parse error:  Unmatched '}' in H:\xampp\htdocs\unnatti\includes\functions.php on line 447
+[26-Nov-2026 14:52:27 Asia/Kolkata] PHP Parse error:  Unmatched '}' in H:\xampp\htdocs\unnatti\includes\functions.php on line 447
+[26-Nov-2026 14:52:27 Asia/Kolkata] PHP Parse error:  Unmatched '}' in H:\xampp\htdocs\unnatti\includes\functions.php on line 447
+[26-Nov-2026 14:52:28 Asia/Kolkata] PHP Parse error:  Unmatched '}' in H:\xampp\htdocs\unnatti\includes\functions.php on line 447
+[26-Nov-2026 14:52:29 Asia/Kolkata] PHP Parse error:  Unmatched '}' in H:\xampp\htdocs\unnatti\includes\functions.php on line 447
+[26-Nov-2026 14:52:30 Asia/Kolkata] PHP Parse error:  Unmatched '}' in H:\xampp\htdocs\unnatti\includes\functions.php on line 447
+[26-Nov-2026 14:52:30 Asia/Kolkata] PHP Parse error:  Unmatched '}' in H:\xampp\htdocs\unnatti\includes\functions.php on line 447
+[26-Nov-2026 14:52:30 Asia/Kolkata] PHP Parse error:  Unmatched '}' in H:\xampp\htdocs\unnatti\includes\functions.php on line 447
+[26-Nov-2026 14:52:31 Asia/Kolkata] PHP Parse error:  Unmatched '}' in H:\xampp\htdocs\unnatti\includes\functions.php on line 447
+[26-Nov-2026 14:52:31 Asia/Kolkata] PHP Parse error:  Unmatched '}' in H:\xampp\htdocs\unnatti\includes\functions.php on line 447
+[26-Nov-2026 14:53:34 Asia/Kolkata] PHP Parse error:  Unmatched '}' in H:\xampp\htdocs\unnatti\includes\functions.php on line 447
+[26-Nov-2026 14:53:35 Asia/Kolkata] PHP Parse error:  Unmatched '}' in H:\xampp\htdocs\unnatti\includes\functions.php on line 447
+[26-Nov-2026 14:53:35 Asia/Kolkata] PHP Parse error:  Unmatched '}' in H:\xampp\htdocs\unnatti\includes\functions.php on line 447
+[26-Nov-2026 14:53:36 Asia/Kolkata] PHP Parse error:  Unmatched '}' in H:\xampp\htdocs\unnatti\includes\functions.php on line 447
+[26-Nov-2026 14:53:36 Asia/Kolkata] PHP Parse error:  Unmatched '}' in H:\xampp\htdocs\unnatti\includes\functions.php on line 447
+[26-Nov-2026 14:53:36 Asia/Kolkata] PHP Parse error:  Unmatched '}' in H:\xampp\htdocs\unnatti\includes\functions.php on line 447
+[26-Nov-2026 14:53:36 Asia/Kolkata] PHP Parse error:  Unmatched '}' in H:\xampp\htdocs\unnatti\includes\functions.php on line 447
+[26-Nov-2026 14:53:37 Asia/Kolkata] PHP Parse error:  Unmatched '}' in H:\xampp\htdocs\unnatti\includes\functions.php on line 447
+[26-Nov-2026 14:53:37 Asia/Kolkata] PHP Parse error:  Unmatched '}' in H:\xampp\htdocs\unnatti\includes\functions.php on line 447
+[26-Nov-2026 14:53:37 Asia/Kolkata] PHP Parse error:  Unmatched '}' in H:\xampp\htdocs\unnatti\includes\functions.php on line 447
+[26-Nov-2026 14:53:37 Asia/Kolkata] PHP Parse error:  Unmatched '}' in H:\xampp\htdocs\unnatti\includes\functions.php on line 447
+[26-Nov-2026 14:53:40 Asia/Kolkata] PHP Parse error:  Unmatched '}' in H:\xampp\htdocs\unnatti\includes\functions.php on line 447
+[26-Nov-2026 14:53:41 Asia/Kolkata] PHP Parse error:  Unmatched '}' in H:\xampp\htdocs\unnatti\includes\functions.php on line 447
+[26-Nov-2026 14:53:42 Asia/Kolkata] PHP Parse error:  Unmatched '}' in H:\xampp\htdocs\unnatti\includes\functions.php on line 447
+[26-Nov-2026 14:53:44 Asia/Kolkata] PHP Parse error:  Unmatched '}' in H:\xampp\htdocs\unnatti\includes\functions.php on line 447
+[26-Nov-2026 14:53:45 Asia/Kolkata] PHP Parse error:  Unmatched '}' in H:\xampp\htdocs\unnatti\includes\functions.php on line 447
+[26-Nov-2026 14:53:45 Asia/Kolkata] PHP Parse error:  Unmatched '}' in H:\xampp\htdocs\unnatti\includes\functions.php on line 447
+[26-Nov-2026 14:53:57 Asia/Kolkata] PHP Parse error:  Unmatched '}' in H:\xampp\htdocs\unnatti\includes\functions.php on line 447
+[26-Nov-2026 14:53:58 Asia/Kolkata] PHP Parse error:  Unmatched '}' in H:\xampp\htdocs\unnatti\includes\functions.php on line 447
+[26-Nov-2026 14:54:22 Asia/Kolkata] PHP Parse error:  Unmatched '}' in H:\xampp\htdocs\unnatti\includes\functions.php on line 447
+[26-Nov-2026 14:54:23 Asia/Kolkata] PHP Parse error:  Unmatched '}' in H:\xampp\htdocs\unnatti\includes\functions.php on line 447
+[26-Nov-2026 14:54:24 Asia/Kolkata] PHP Parse error:  Unmatched '}' in H:\xampp\htdocs\unnatti\includes\functions.php on line 447
+[26-Nov-2026 14:56:16 Asia/Kolkata] PHP Parse error:  Unmatched '}' in H:\xampp\htdocs\unnatti\includes\functions.php on line 447
+[26-Nov-2026 14:56:18 Asia/Kolkata] PHP Parse error:  Unmatched '}' in H:\xampp\htdocs\unnatti\includes\functions.php on line 447
+[26-Nov-2026 14:56:19 Asia/Kolkata] PHP Parse error:  Unmatched '}' in H:\xampp\htdocs\unnatti\includes\functions.php on line 447
+[26-Nov-2026 14:56:52 Asia/Kolkata] PHP Parse error:  Unmatched '}' in H:\xampp\htdocs\unnatti\includes\functions.php on line 447
+[26-Nov-2026 14:56:53 Asia/Kolkata] PHP Parse error:  Unmatched '}' in H:\xampp\htdocs\unnatti\includes\functions.php on line 447
+[26-Nov-2026 14:56:54 Asia/Kolkata] PHP Parse error:  Unmatched '}' in H:\xampp\htdocs\unnatti\includes\functions.php on line 447
+[26-Nov-2026 14:56:54 Asia/Kolkata] PHP Parse error:  Unmatched '}' in H:\xampp\htdocs\unnatti\includes\functions.php on line 447
+[26-Nov-2026 14:56:54 Asia/Kolkata] PHP Parse error:  Unmatched '}' in H:\xampp\htdocs\unnatti\includes\functions.php on line 447
+[26-Nov-2026 14:56:54 Asia/Kolkata] PHP Parse error:  Unmatched '}' in H:\xampp\htdocs\unnatti\includes\functions.php on line 447
+[26-Nov-2026 14:56:54 Asia/Kolkata] PHP Parse error:  Unmatched '}' in H:\xampp\htdocs\unnatti\includes\functions.php on line 447
+[26-Nov-2026 14:56:55 Asia/Kolkata] PHP Parse error:  Unmatched '}' in H:\xampp\htdocs\unnatti\includes\functions.php on line 447
+[26-Nov-2026 14:56:55 Asia/Kolkata] PHP Parse error:  Unmatched '}' in H:\xampp\htdocs\unnatti\includes\functions.php on line 447
+[26-Nov-2026 14:56:55 Asia/Kolkata] PHP Parse error:  Unmatched '}' in H:\xampp\htdocs\unnatti\includes\functions.php on line 447
+[26-Nov-2026 14:56:55 Asia/Kolkata] PHP Parse error:  Unmatched '}' in H:\xampp\htdocs\unnatti\includes\functions.php on line 447
+[26-Nov-2026 14:56:55 Asia/Kolkata] PHP Parse error:  Unmatched '}' in H:\xampp\htdocs\unnatti\includes\functions.php on line 447
+[26-Nov-2026 14:56:56 Asia/Kolkata] PHP Parse error:  Unmatched '}' in H:\xampp\htdocs\unnatti\includes\functions.php on line 447
+[26-Nov-2026 14:56:56 Asia/Kolkata] PHP Parse error:  Unmatched '}' in H:\xampp\htdocs\unnatti\includes\functions.php on line 447
+[26-Nov-2026 14:56:56 Asia/Kolkata] PHP Parse error:  Unmatched '}' in H:\xampp\htdocs\unnatti\includes\functions.php on line 447
+[26-Nov-2026 14:58:40 Asia/Kolkata] PHP Parse error:  Unmatched '}' in H:\xampp\htdocs\unnatti\includes\functions.php on line 447
+[26-Nov-2026 14:58:41 Asia/Kolkata] PHP Parse error:  Unmatched '}' in H:\xampp\htdocs\unnatti\includes\functions.php on line 447
+[26-Nov-2026 14:58:41 Asia/Kolkata] PHP Parse error:  Unmatched '}' in H:\xampp\htdocs\unnatti\includes\functions.php on line 447
+[26-Nov-2026 14:58:54 Asia/Kolkata] PHP Parse error:  Unmatched '}' in H:\xampp\htdocs\unnatti\includes\functions.php on line 447
+[26-Nov-2026 14:58:54 Asia/Kolkata] PHP Parse error:  Unmatched '}' in H:\xampp\htdocs\unnatti\includes\functions.php on line 447
+[26-Nov-2026 14:58:54 Asia/Kolkata] PHP Parse error:  Unmatched '}' in H:\xampp\htdocs\unnatti\includes\functions.php on line 447
+[26-Nov-2026 14:58:55 Asia/Kolkata] PHP Parse error:  Unmatched '}' in H:\xampp\htdocs\unnatti\includes\functions.php on line 447
+[26-Nov-2026 14:58:57 Asia/Kolkata] PHP Parse error:  Unmatched '}' in H:\xampp\htdocs\unnatti\includes\functions.php on line 447
+[26-Nov-2026 14:58:57 Asia/Kolkata] PHP Parse error:  Unmatched '}' in H:\xampp\htdocs\unnatti\includes\functions.php on line 447
+[26-Nov-2026 14:58:57 Asia/Kolkata] PHP Parse error:  Unmatched '}' in H:\xampp\htdocs\unnatti\includes\functions.php on line 447
+[26-Nov-2026 14:58:57 Asia/Kolkata] PHP Parse error:  Unmatched '}' in H:\xampp\htdocs\unnatti\includes\functions.php on line 447
+[26-Nov-2026 14:58:58 Asia/Kolkata] PHP Parse error:  Unmatched '}' in H:\xampp\htdocs\unnatti\includes\functions.php on line 447
+[26-Nov-2026 14:58:58 Asia/Kolkata] PHP Parse error:  Unmatched '}' in H:\xampp\htdocs\unnatti\includes\functions.php on line 447
+[26-Nov-2026 14:58:58 Asia/Kolkata] PHP Parse error:  Unmatched '}' in H:\xampp\htdocs\unnatti\includes\functions.php on line 447
+[26-Nov-2026 14:58:58 Asia/Kolkata] PHP Parse error:  Unmatched '}' in H:\xampp\htdocs\unnatti\includes\functions.php on line 447
+[26-Nov-2026 14:58:58 Asia/Kolkata] PHP Parse error:  Unmatched '}' in H:\xampp\htdocs\unnatti\includes\functions.php on line 447
+[26-Nov-2026 14:58:59 Asia/Kolkata] PHP Parse error:  Unmatched '}' in H:\xampp\htdocs\unnatti\includes\functions.php on line 447
+[26-Nov-2026 14:58:59 Asia/Kolkata] PHP Parse error:  Unmatched '}' in H:\xampp\htdocs\unnatti\includes\functions.php on line 447
+[26-Nov-2026 14:58:59 Asia/Kolkata] PHP Parse error:  Unmatched '}' in H:\xampp\htdocs\unnatti\includes\functions.php on line 447
+[26-Nov-2026 14:59:01 Asia/Kolkata] PHP Parse error:  Unmatched '}' in H:\xampp\htdocs\unnatti\includes\functions.php on line 447
+[26-Nov-2026 14:59:01 Asia/Kolkata] PHP Parse error:  Unmatched '}' in H:\xampp\htdocs\unnatti\includes\functions.php on line 447
+[26-Nov-2026 14:59:01 Asia/Kolkata] PHP Parse error:  Unmatched '}' in H:\xampp\htdocs\unnatti\includes\functions.php on line 447
+[26-Nov-2026 14:59:01 Asia/Kolkata] PHP Parse error:  Unmatched '}' in H:\xampp\htdocs\unnatti\includes\functions.php on line 447
+[26-Nov-2026 14:59:02 Asia/Kolkata] PHP Parse error:  Unmatched '}' in H:\xampp\htdocs\unnatti\includes\functions.php on line 447
+[26-Nov-2026 14:59:02 Asia/Kolkata] PHP Parse error:  Unmatched '}' in H:\xampp\htdocs\unnatti\includes\functions.php on line 447
+[26-Nov-2026 14:59:02 Asia/Kolkata] PHP Parse error:  Unmatched '}' in H:\xampp\htdocs\unnatti\includes\functions.php on line 447
+[26-Nov-2026 14:59:02 Asia/Kolkata] PHP Parse error:  Unmatched '}' in H:\xampp\htdocs\unnatti\includes\functions.php on line 447
+[26-Nov-2026 14:59:02 Asia/Kolkata] PHP Parse error:  Unmatched '}' in H:\xampp\htdocs\unnatti\includes\functions.php on line 447
+[26-Nov-2026 14:59:03 Asia/Kolkata] PHP Parse error:  Unmatched '}' in H:\xampp\htdocs\unnatti\includes\functions.php on line 447
+[26-Nov-2026 14:59:03 Asia/Kolkata] PHP Parse error:  Unmatched '}' in H:\xampp\htdocs\unnatti\includes\functions.php on line 447
+[26-Nov-2026 14:59:03 Asia/Kolkata] PHP Parse error:  Unmatched '}' in H:\xampp\htdocs\unnatti\includes\functions.php on line 447
+[26-Nov-2026 14:59:03 Asia/Kolkata] PHP Parse error:  Unmatched '}' in H:\xampp\htdocs\unnatti\includes\functions.php on line 447
+[26-Nov-2026 14:59:04 Asia/Kolkata] PHP Parse error:  Unmatched '}' in H:\xampp\htdocs\unnatti\includes\functions.php on line 447
+[26-Nov-2026 14:59:04 Asia/Kolkata] PHP Parse error:  Unmatched '}' in H:\xampp\htdocs\unnatti\includes\functions.php on line 447
+[26-Nov-2026 14:59:04 Asia/Kolkata] PHP Parse error:  Unmatched '}' in H:\xampp\htdocs\unnatti\includes\functions.php on line 447
+[26-Nov-2026 14:59:04 Asia/Kolkata] PHP Parse error:  Unmatched '}' in H:\xampp\htdocs\unnatti\includes\functions.php on line 447
+[26-Nov-2026 14:59:05 Asia/Kolkata] PHP Parse error:  Unmatched '}' in H:\xampp\htdocs\unnatti\includes\functions.php on line 447
+[26-Nov-2026 14:59:05 Asia/Kolkata] PHP Parse error:  Unmatched '}' in H:\xampp\htdocs\unnatti\includes\functions.php on line 447
+[26-Nov-2026 14:59:06 Asia/Kolkata] PHP Parse error:  Unmatched '}' in H:\xampp\htdocs\unnatti\includes\functions.php on line 447
+[26-Nov-2026 14:59:06 Asia/Kolkata] PHP Parse error:  Unmatched '}' in H:\xampp\htdocs\unnatti\includes\functions.php on line 447
+[26-Nov-2026 14:59:06 Asia/Kolkata] PHP Parse error:  Unmatched '}' in H:\xampp\htdocs\unnatti\includes\functions.php on line 447
+[26-Nov-2026 14:59:17 Asia/Kolkata] PHP Parse error:  Unmatched '}' in H:\xampp\htdocs\unnatti\includes\functions.php on line 447
+[26-Nov-2026 14:59:44 Asia/Kolkata] PHP Warning:  Undefined array key "REQUEST_METHOD" in H:\xampp\htdocs\unnatti\login.php on line 23
+[26-Nov-2026 15:05:44 Asia/Kolkata] PHP Fatal error:  Uncaught Error: Call to undefined function uploadFile() in H:\xampp\htdocs\unnatti\admin\fashion-kingdom\add_material.php:49
+Stack trace:
+#0 {main}
+  thrown in H:\xampp\htdocs\unnatti\admin\fashion-kingdom\add_material.php on line 49
+[26-Nov-2026 15:10:53 Asia/Kolkata] PHP Warning:  Undefined array key "REQUEST_METHOD" in H:\xampp\htdocs\unnatti\admin\fashion-kingdom\add_material.php on line 17
+[26-Nov-2026 15:11:14 Asia/Kolkata] PHP Warning:  Undefined array key "REQUEST_METHOD" in H:\xampp\htdocs\unnatti\admin\fashion-kingdom\stock.php on line 16
+[26-Nov-2026 15:11:14 Asia/Kolkata] PHP Fatal error:  Cannot redeclare function isNavActive() (previously declared in H:\xampp\htdocs\unnatti\includes\sidebar.php:16) in H:\xampp\htdocs\unnatti\includes\sidebar.php on line 16
+[26-Nov-2026 15:11:50 Asia/Kolkata] PHP Warning:  Undefined array key "REQUEST_METHOD" in H:\xampp\htdocs\unnatti\admin\fashion-kingdom\stock.php on line 16
+[26-Nov-2026 15:11:50 Asia/Kolkata] PHP Warning:  Undefined array key "REQUEST_METHOD" in H:\xampp\htdocs\unnatti\admin\fashion-kingdom\add_stock.php on line 17
+[26-Nov-2026 15:11:50 Asia/Kolkata] PHP Warning:  Undefined array key "REQUEST_METHOD" in H:\xampp\htdocs\unnatti\admin\fashion-kingdom\add_material.php on line 17
+[26-Nov-2026 15:11:50 Asia/Kolkata] PHP Warning:  Undefined array key "REQUEST_METHOD" in H:\xampp\htdocs\unnatti\admin\fashion-kingdom\production.php on line 17
+[26-Nov-2026 15:11:50 Asia/Kolkata] PHP Warning:  Undefined array key "REQUEST_METHOD" in H:\xampp\htdocs\unnatti\admin\fashion-kingdom\suppliers.php on line 17
+[26-Nov-2026 15:11:50 Asia/Kolkata] PHP Warning:  Undefined array key "REQUEST_METHOD" in H:\xampp\htdocs\unnatti\admin\fashion-kingdom\billing.php on line 17
+[26-Nov-2026 19:48:31 Asia/Kolkata] DB Connection Error: SQLSTATE[HY000] [2002] No connection could be made because the target machine actively refused it
+[26-Nov-2026 20:50:47 Asia/Kolkata] DB Connection Error: SQLSTATE[HY000] [2002] No connection could be made because the target machine actively refused it
+[26-Nov-2026 20:55:04 Asia/Kolkata] PHP Warning:  session_start(): open(\xampp\tmp\sess_a6d783d5d5c9f4f2ee78987ef731cf86, O_RDWR) failed: Permission denied (13) in H:\xampp\htdocs\unnatti\config\config.php on line 59
+[26-Nov-2026 20:55:04 Asia/Kolkata] PHP Warning:  session_start(): Failed to read session data: files (path: \xampp\tmp) in H:\xampp\htdocs\unnatti\config\config.php on line 59
+[26-Nov-2026 20:55:04 Asia/Kolkata] PHP Fatal error:  Cannot redeclare function db() (previously declared in H:\xampp\htdocs\unnatti\config\database.php:97) in H:\xampp\htdocs\unnatti\config\database.php on line 97
+[26-Nov-2026 20:55:14 Asia/Kolkata] PHP Warning:  session_start(): open(\xampp\tmp\sess_2d572eea2039a43725b6afe2536d7a49, O_RDWR) failed: Permission denied (13) in H:\xampp\htdocs\unnatti\config\config.php on line 59
+[26-Nov-2026 20:55:14 Asia/Kolkata] PHP Warning:  session_start(): Failed to read session data: files (path: \xampp\tmp) in H:\xampp\htdocs\unnatti\config\config.php on line 59
+[26-Nov-2026 20:55:14 Asia/Kolkata] PHP Fatal error:  Cannot redeclare function db() (previously declared in H:\xampp\htdocs\unnatti\config\database.php:97) in H:\xampp\htdocs\unnatti\config\database.php on line 97
+[26-Nov-2026 20:55:23 Asia/Kolkata] PHP Warning:  session_start(): open(\xampp\tmp\sess_faf118f0b96ce3263e64c8dd7567d8ca, O_RDWR) failed: Permission denied (13) in H:\xampp\htdocs\unnatti\config\config.php on line 59
+[26-Nov-2026 20:55:23 Asia/Kolkata] PHP Warning:  session_start(): Failed to read session data: files (path: \xampp\tmp) in H:\xampp\htdocs\unnatti\config\config.php on line 59
+[26-Nov-2026 20:55:24 Asia/Kolkata] PHP Warning:  session_start(): open(\xampp\tmp\sess_ce41d6e0603717719d0d0b22355be1e7, O_RDWR) failed: Permission denied (13) in H:\xampp\htdocs\unnatti\config\config.php on line 59
+[26-Nov-2026 20:55:24 Asia/Kolkata] PHP Warning:  session_start(): Failed to read session data: files (path: \xampp\tmp) in H:\xampp\htdocs\unnatti\config\config.php on line 59
+[26-Nov-2026 20:55:34 Asia/Kolkata] PHP Warning:  session_start(): open(\xampp\tmp\sess_e981b7567cffc67eab9da9e29f0af686, O_RDWR) failed: Permission denied (13) in H:\xampp\htdocs\unnatti\config\config.php on line 59
+[26-Nov-2026 20:55:34 Asia/Kolkata] PHP Warning:  session_start(): Failed to read session data: files (path: \xampp\tmp) in H:\xampp\htdocs\unnatti\config\config.php on line 59
+[26-Nov-2026 20:55:34 Asia/Kolkata] PHP Warning:  Undefined array key "REQUEST_METHOD" in H:\xampp\htdocs\unnatti\login.php on line 23
+[26-Nov-2026 20:55:34 Asia/Kolkata] DB Connection Error: SQLSTATE[HY000] [2002] An attempt was made to access a socket in a way forbidden by its access permissions
+[26-Nov-2026 20:59:22 Asia/Kolkata] PHP Warning:  session_start(): open(\xampp\tmp\sess_54f22208d727d012a33a79984afefd7a, O_RDWR) failed: Permission denied (13) in H:\xampp\htdocs\unnatti\config\config.php on line 59
+[26-Nov-2026 20:59:22 Asia/Kolkata] PHP Warning:  session_start(): Failed to read session data: files (path: \xampp\tmp) in H:\xampp\htdocs\unnatti\config\config.php on line 59
+[26-Nov-2026 20:59:22 Asia/Kolkata] DB Connection Error: SQLSTATE[HY000] [2002] An attempt was made to access a socket in a way forbidden by its access permissions
+[26-Nov-2026 21:00:32 Asia/Kolkata] DB Connection Error: SQLSTATE[HY000] [2002] No connection could be made because the target machine actively refused it
+[26-Nov-2026 21:39:41 Asia/Kolkata] Activity log error: SQLSTATE[23000]: Integrity constraint violation: 1452 Cannot add or update a child row: a foreign key constraint fails (`mini_erp`.`activity_logs`, CONSTRAINT `activity_logs_ibfk_1` FOREIGN KEY (`user_id`) REFERENCES `users` (`id`) ON DELETE SET NULL)
+[26-Nov-2026 21:55:10 Asia/Kolkata] Activity log error: SQLSTATE[23000]: Integrity constraint violation: 1452 Cannot add or update a child row: a foreign key constraint fails (`mini_erp`.`activity_logs`, CONSTRAINT `activity_logs_ibfk_1` FOREIGN KEY (`user_id`) REFERENCES `users` (`id`) ON DELETE SET NULL)
+[26-Nov-2026 22:25:05 Asia/Kolkata] PHP Warning:  session_name(): Session name cannot be changed after headers have already been sent in H:\xampp\htdocs\unnatti-simple\config\config.php on line 50
+[26-Nov-2026 22:25:05 Asia/Kolkata] PHP Warning:  session_set_cookie_params(): Session cookie parameters cannot be changed after headers have already been sent in H:\xampp\htdocs\unnatti-simple\config\config.php on line 52
+[26-Nov-2026 22:25:05 Asia/Kolkata] PHP Warning:  session_start(): Session cannot be started after headers have already been sent in H:\xampp\htdocs\unnatti-simple\config\config.php on line 59
+[26-Nov-2026 22:25:43 Asia/Kolkata] PHP Warning:  session_name(): Session name cannot be changed after headers have already been sent in H:\xampp\htdocs\unnatti-simple\config\config.php on line 50
+[26-Nov-2026 22:25:43 Asia/Kolkata] PHP Warning:  session_set_cookie_params(): Session cookie parameters cannot be changed after headers have already been sent in H:\xampp\htdocs\unnatti-simple\config\config.php on line 52
+[26-Nov-2026 22:25:43 Asia/Kolkata] PHP Warning:  session_start(): Session cannot be started after headers have already been sent in H:\xampp\htdocs\unnatti-simple\config\config.php on line 59
+[26-Nov-2026 22:25:54 Asia/Kolkata] PHP Warning:  session_name(): Session name cannot be changed after headers have already been sent in H:\xampp\htdocs\unnatti-simple\config\config.php on line 50
+[26-Nov-2026 22:25:54 Asia/Kolkata] PHP Warning:  session_set_cookie_params(): Session cookie parameters cannot be changed after headers have already been sent in H:\xampp\htdocs\unnatti-simple\config\config.php on line 52
+[26-Nov-2026 22:25:54 Asia/Kolkata] PHP Warning:  session_start(): Session cannot be started after headers have already been sent in H:\xampp\htdocs\unnatti-simple\config\config.php on line 59
+[26-Nov-2026 22:28:06 Asia/Kolkata] PHP Warning:  session_name(): Session name cannot be changed after headers have already been sent in H:\xampp\htdocs\unnatti-simple\config\config.php on line 50
+[26-Nov-2026 22:28:06 Asia/Kolkata] PHP Warning:  session_set_cookie_params(): Session cookie parameters cannot be changed after headers have already been sent in H:\xampp\htdocs\unnatti-simple\config\config.php on line 52
+[26-Nov-2026 22:28:06 Asia/Kolkata] PHP Warning:  session_start(): Session cannot be started after headers have already been sent in H:\xampp\htdocs\unnatti-simple\config\config.php on line 59
+[26-Nov-2026 22:28:06 Asia/Kolkata] PHP Warning:  Cannot modify header information - headers already sent by (output started at H:\xampp\htdocs\unnatti-simple\config\config.php:1) in H:\xampp\htdocs\unnatti-simple\includes\auth.php on line 64
+[26-Nov-2026 22:28:59 Asia/Kolkata] PHP Warning:  session_name(): Session name cannot be changed after headers have already been sent in H:\xampp\htdocs\unnatti-simple\config\config.php on line 50
+[26-Nov-2026 22:28:59 Asia/Kolkata] PHP Warning:  session_set_cookie_params(): Session cookie parameters cannot be changed after headers have already been sent in H:\xampp\htdocs\unnatti-simple\config\config.php on line 52
+[26-Nov-2026 22:28:59 Asia/Kolkata] PHP Warning:  session_start(): Session cannot be started after headers have already been sent in H:\xampp\htdocs\unnatti-simple\config\config.php on line 59
+[26-Nov-2026 22:50:52 Asia/Kolkata] PHP Warning:  session_name(): Session name cannot be changed after headers have already been sent in H:\xampp\htdocs\unnatti-simple\config\config.php on line 50
+[26-Nov-2026 22:50:52 Asia/Kolkata] PHP Warning:  session_set_cookie_params(): Session cookie parameters cannot be changed after headers have already been sent in H:\xampp\htdocs\unnatti-simple\config\config.php on line 52
+[26-Nov-2026 22:50:52 Asia/Kolkata] PHP Warning:  session_start(): Session cannot be started after headers have already been sent in H:\xampp\htdocs\unnatti-simple\config\config.php on line 59
+[26-Nov-2026 22:59:39 Asia/Kolkata] PHP Warning:  session_name(): Session name cannot be changed after headers have already been sent in H:\xampp\htdocs\unnatti-simple\config\config.php on line 50
+[26-Nov-2026 22:59:39 Asia/Kolkata] PHP Warning:  session_set_cookie_params(): Session cookie parameters cannot be changed after headers have already been sent in H:\xampp\htdocs\unnatti-simple\config\config.php on line 52
+[26-Nov-2026 22:59:39 Asia/Kolkata] PHP Warning:  session_start(): Session cannot be started after headers have already been sent in H:\xampp\htdocs\unnatti-simple\config\config.php on line 59
+[26-Nov-2026 23:12:44 Asia/Kolkata] PHP Warning:  session_name(): Session name cannot be changed after headers have already been sent in H:\xampp\htdocs\unnatti-simple\config\config.php on line 50
+[26-Nov-2026 23:12:44 Asia/Kolkata] PHP Warning:  session_set_cookie_params(): Session cookie parameters cannot be changed after headers have already been sent in H:\xampp\htdocs\unnatti-simple\config\config.php on line 52
+[26-Nov-2026 23:12:44 Asia/Kolkata] PHP Warning:  session_start(): Session cannot be started after headers have already been sent in H:\xampp\htdocs\unnatti-simple\config\config.php on line 59
+[26-Nov-2026 23:17:20 Asia/Kolkata] PHP Fatal error:  Uncaught PDOException: SQLSTATE[42S22]: Column not found: 1054 Unknown column 'p.image_url' in 'SELECT' in H:\xampp\htdocs\unnatti-simple\config\database.php:51
+Stack trace:
+#0 H:\xampp\htdocs\unnatti-simple\config\database.php(51): PDO->prepare('\n    SELECT \n  ...')
+#1 H:\xampp\htdocs\unnatti-simple\config\database.php(63): Database->query('\n    SELECT \n  ...', Array)
+#2 H:\xampp\htdocs\unnatti-simple\admin\fashion-kingdom\production.php(238): Database->fetchAll('\n    SELECT \n  ...')
+#3 C:\Users\MOHAMMED\.gemini\antigravity\brain\f2deede5-603b-481a-b06a-7c1a56e72df1\scratch\test_render_prod.php(17): require('H:\\xampp\\htdocs...')
+#4 {main}
+  thrown in H:\xampp\htdocs\unnatti-simple\config\database.php on line 51
+[26-Nov-2026 23:17:27 Asia/Kolkata] PHP Fatal error:  Uncaught PDOException: SQLSTATE[42S22]: Column not found: 1054 Unknown column 'p.image_url' in 'SELECT' in H:\xampp\htdocs\unnatti-simple\config\database.php:51
+Stack trace:
+#0 H:\xampp\htdocs\unnatti-simple\config\database.php(51): PDO->prepare('\n    SELECT \n  ...')
+#1 H:\xampp\htdocs\unnatti-simple\config\database.php(63): Database->query('\n    SELECT \n  ...', Array)
+#2 H:\xampp\htdocs\unnatti-simple\admin\fashion-kingdom\production.php(238): Database->fetchAll('\n    SELECT \n  ...')
+#3 C:\Users\MOHAMMED\.gemini\antigravity\brain\f2deede5-603b-481a-b06a-7c1a56e72df1\scratch\test_render_prod.php(17): require('H:\\xampp\\htdocs...')
+#4 {main}
+  thrown in H:\xampp\htdocs\unnatti-simple\config\database.php on line 51
+[26-Nov-2026 23:17:34 Asia/Kolkata] PHP Warning:  session_name(): Session name cannot be changed after headers have already been sent in H:\xampp\htdocs\unnatti-simple\config\config.php on line 50
+[26-Nov-2026 23:17:34 Asia/Kolkata] PHP Warning:  session_set_cookie_params(): Session cookie parameters cannot be changed after headers have already been sent in H:\xampp\htdocs\unnatti-simple\config\config.php on line 52
+[26-Nov-2026 23:17:34 Asia/Kolkata] PHP Warning:  session_start(): Session cannot be started after headers have already been sent in H:\xampp\htdocs\unnatti-simple\config\config.php on line 59
+[26-Nov-2026 23:18:18 Asia/Kolkata] PHP Warning:  session_name(): Session name cannot be changed after headers have already been sent in H:\xampp\htdocs\unnatti-simple\config\config.php on line 50
+[26-Nov-2026 23:18:18 Asia/Kolkata] PHP Warning:  session_set_cookie_params(): Session cookie parameters cannot be changed after headers have already been sent in H:\xampp\htdocs\unnatti-simple\config\config.php on line 52
+[26-Nov-2026 23:18:18 Asia/Kolkata] PHP Warning:  session_start(): Session cannot be started after headers have already been sent in H:\xampp\htdocs\unnatti-simple\config\config.php on line 59
+[26-Nov-2026 23:18:18 Asia/Kolkata] PHP Fatal error:  Uncaught PDOException: SQLSTATE[42S22]: Column not found: 1054 Unknown column 'p.image_url' in 'SELECT' in H:\xampp\htdocs\unnatti-simple\config\database.php:51
+Stack trace:
+#0 H:\xampp\htdocs\unnatti-simple\config\database.php(51): PDO->prepare('\n    SELECT \n  ...')
+#1 H:\xampp\htdocs\unnatti-simple\config\database.php(63): Database->query('\n    SELECT \n  ...', Array)
+#2 H:\xampp\htdocs\unnatti-simple\admin\fashion-kingdom\production.php(238): Database->fetchAll('\n    SELECT \n  ...')
+#3 C:\Users\MOHAMMED\.gemini\antigravity\brain\f2deede5-603b-481a-b06a-7c1a56e72df1\scratch\test_render_prod.php(17): require('H:\\xampp\\htdocs...')
+#4 {main}
+  thrown in H:\xampp\htdocs\unnatti-simple\config\database.php on line 51
+[26-Nov-2026 23:18:38 Asia/Kolkata] PHP Warning:  session_name(): Session name cannot be changed after headers have already been sent in H:\xampp\htdocs\unnatti-simple\config\config.php on line 50
+[26-Nov-2026 23:18:38 Asia/Kolkata] PHP Warning:  session_set_cookie_params(): Session cookie parameters cannot be changed after headers have already been sent in H:\xampp\htdocs\unnatti-simple\config\config.php on line 52
+[26-Nov-2026 23:18:38 Asia/Kolkata] PHP Warning:  session_start(): Session cannot be started after headers have already been sent in H:\xampp\htdocs\unnatti-simple\config\config.php on line 59
+[26-Nov-2026 23:19:36 Asia/Kolkata] PHP Fatal error:  Uncaught PDOException: SQLSTATE[42S22]: Column not found: 1054 Unknown column 'p.image_url' in 'SELECT' in H:\xampp\htdocs\unnatti-simple\config\database.php:51
+Stack trace:
+#0 H:\xampp\htdocs\unnatti-simple\config\database.php(51): PDO->prepare('\n    SELECT \n  ...')
+#1 H:\xampp\htdocs\unnatti-simple\config\database.php(63): Database->query('\n    SELECT \n  ...', Array)
+#2 H:\xampp\htdocs\unnatti-simple\admin\fashion-kingdom\production.php(238): Database->fetchAll('\n    SELECT \n  ...')
+#3 C:\Users\MOHAMMED\.gemini\antigravity\brain\f2deede5-603b-481a-b06a-7c1a56e72df1\scratch\test_render_prod.php(17): require('H:\\xampp\\htdocs...')
+#4 {main}
+  thrown in H:\xampp\htdocs\unnatti-simple\config\database.php on line 51
+[26-Nov-2026 23:19:52 Asia/Kolkata] PHP Warning:  session_name(): Session name cannot be changed after headers have already been sent in H:\xampp\htdocs\unnatti-simple\config\config.php on line 50
+[26-Nov-2026 23:19:52 Asia/Kolkata] PHP Warning:  session_set_cookie_params(): Session cookie parameters cannot be changed after headers have already been sent in H:\xampp\htdocs\unnatti-simple\config\config.php on line 52
+[26-Nov-2026 23:19:52 Asia/Kolkata] PHP Warning:  session_start(): Session cannot be started after headers have already been sent in H:\xampp\htdocs\unnatti-simple\config\config.php on line 59
+[26-Nov-2026 23:19:52 Asia/Kolkata] PHP Fatal error:  Uncaught PDOException: SQLSTATE[42S22]: Column not found: 1054 Unknown column 'p.image_url' in 'SELECT' in H:\xampp\htdocs\unnatti-simple\config\database.php:51
+Stack trace:
+#0 H:\xampp\htdocs\unnatti-simple\config\database.php(51): PDO->prepare('\n    SELECT \n  ...')
+#1 H:\xampp\htdocs\unnatti-simple\config\database.php(63): Database->query('\n    SELECT \n  ...', Array)
+#2 H:\xampp\htdocs\unnatti-simple\admin\fashion-kingdom\production.php(238): Database->fetchAll('\n    SELECT \n  ...')
+#3 C:\Users\MOHAMMED\.gemini\antigravity\brain\f2deede5-603b-481a-b06a-7c1a56e72df1\scratch\test_render_prod.php(26): require('H:\\xampp\\htdocs...')
+#4 {main}
+  thrown in H:\xampp\htdocs\unnatti-simple\config\database.php on line 51
+[26-Nov-2026 23:20:54 Asia/Kolkata] PHP Fatal error:  Uncaught PDOException: SQLSTATE[42S22]: Column not found: 1054 Unknown column 'p.image_url' in 'SELECT' in H:\xampp\htdocs\unnatti-simple\config\database.php:51
+Stack trace:
+#0 H:\xampp\htdocs\unnatti-simple\config\database.php(51): PDO->prepare('\n    SELECT \n  ...')
+#1 H:\xampp\htdocs\unnatti-simple\config\database.php(63): Database->query('\n    SELECT \n  ...', Array)
+#2 H:\xampp\htdocs\unnatti-simple\admin\fashion-kingdom\production.php(238): Database->fetchAll('\n    SELECT \n  ...')
+#3 C:\Users\MOHAMMED\.gemini\antigravity\brain\f2deede5-603b-481a-b06a-7c1a56e72df1\scratch\test_render2.php(18): include('H:\\xampp\\htdocs...')
+#4 {main}
+  thrown in H:\xampp\htdocs\unnatti-simple\config\database.php on line 51
+[26-Nov-2026 23:21:09 Asia/Kolkata] PHP Fatal error:  Uncaught PDOException: SQLSTATE[42S22]: Column not found: 1054 Unknown column 'p.image_url' in 'SELECT' in H:\xampp\htdocs\unnatti-simple\config\database.php:51
+Stack trace:
+#0 H:\xampp\htdocs\unnatti-simple\config\database.php(51): PDO->prepare('\n    SELECT \n  ...')
+#1 H:\xampp\htdocs\unnatti-simple\config\database.php(63): Database->query('\n    SELECT \n  ...', Array)
+#2 H:\xampp\htdocs\unnatti-simple\admin\fashion-kingdom\production.php(238): Database->fetchAll('\n    SELECT \n  ...')
+#3 C:\Users\MOHAMMED\.gemini\antigravity\brain\f2deede5-603b-481a-b06a-7c1a56e72df1\scratch\test_render3.php(31): include('H:\\xampp\\htdocs...')
+#4 {main}
+  thrown in H:\xampp\htdocs\unnatti-simple\config\database.php on line 51
+[27-Nov-2026 01:03:51 Asia/Kolkata] PHP Fatal error:  Uncaught Error: Call to undefined method Database::getPdo() in C:\Users\MOHAMMED\.gemini\antigravity\brain\f2deede5-603b-481a-b06a-7c1a56e72df1\scratch\run_migration.php:5
+Stack trace:
+#0 {main}
+  thrown in C:\Users\MOHAMMED\.gemini\antigravity\brain\f2deede5-603b-481a-b06a-7c1a56e72df1\scratch\run_migration.php on line 5
+[27-Nov-2026 01:11:09 Asia/Kolkata] PHP Warning:  Undefined array key "REQUEST_METHOD" in H:\xampp\htdocs\unnatti-simple\admin\fashion-kingdom\production.php on line 28
+[27-Nov-2026 01:14:55 Asia/Kolkata] PHP Fatal error:  Uncaught Error: Call to undefined function generateCsrfToken() in C:\Users\MOHAMMED\.gemini\antigravity\brain\f2deede5-603b-481a-b06a-7c1a56e72df1\scratch\test_post_production.php:14
+Stack trace:
+#0 {main}
+  thrown in C:\Users\MOHAMMED\.gemini\antigravity\brain\f2deede5-603b-481a-b06a-7c1a56e72df1\scratch\test_post_production.php on line 14
+[27-Nov-2026 01:16:22 Asia/Kolkata] PHP Fatal error:  Uncaught Error: Call to undefined function generateCsrfToken() in C:\Users\MOHAMMED\.gemini\antigravity\brain\f2deede5-603b-481a-b06a-7c1a56e72df1\scratch\test_post_production.php:14
+Stack trace:
+#0 {main}
+  thrown in C:\Users\MOHAMMED\.gemini\antigravity\brain\f2deede5-603b-481a-b06a-7c1a56e72df1\scratch\test_post_production.php on line 14

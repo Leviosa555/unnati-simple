@@ -118,6 +118,8 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                 $totalQty += $qty;
 
                 $validItems[] = [
+                    'row_index'               => $i,
+                    'product_id'              => $variant['product_id'] ?? null,
                     'variant_id'              => $variantId,
                     'qty'                     => $qty,
                     'purchase_price'          => $purPrice,
@@ -152,6 +154,15 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                     "UPDATE product_variants SET purchase_price=?, purchase_gst_pct=?, purchase_gst_amount=?, purchase_price_with_gst=? WHERE id=?",
                     [$vi['purchase_price'], $vi['purchase_gst_pct'], $vi['purchase_gst_amount'], $vi['purchase_price_with_gst'], $vi['variant_id']]
                 );
+
+                // Process optional image upload for this material
+                $rowIndex = $vi['row_index'];
+                if (!empty($_FILES["item_image_{$rowIndex}"]['name'])) {
+                    $uploadedImg = uploadImage($_FILES["item_image_{$rowIndex}"], UPLOAD_PATH . 'products/', 'mat_');
+                    if ($uploadedImg && !empty($vi['product_id'])) {
+                        db()->execute("UPDATE products SET image = ? WHERE id = ?", [$uploadedImg, $vi['product_id']]);
+                    }
+                }
             }
 
             db()->commit();
@@ -172,7 +183,7 @@ $prefillMaterial = null;
 if ($prefillSku) {
     $prefillMaterial = db()->fetchOne(
         "SELECT pv.id, pv.sku, pv.size, pv.purchase_price, pv.purchase_gst_pct, pv.current_stock,
-                p.id AS product_id, p.name, p.brand, p.item_type,
+                p.id AS product_id, p.name, p.brand, p.item_type, p.image,
                 c.name AS category_name, sc.name AS subcategory_name
          FROM product_variants pv
          JOIN products p ON pv.product_id = p.id
@@ -181,12 +192,15 @@ if ($prefillSku) {
          WHERE pv.sku = ?",
         [$prefillSku]
     );
+    if ($prefillMaterial && !empty($prefillMaterial['image']) && file_exists(UPLOAD_PATH . 'products/' . $prefillMaterial['image'])) {
+        $prefillMaterial['image_url'] = APP_URL . '/uploads/products/' . $prefillMaterial['image'];
+    }
 }
 
 // Fetch tailoring kit raw materials for Pant & Shirt stock entry
 $pantMaterialsData = db()->fetchAll(
     "SELECT pv.id, pv.sku, pv.size, pv.current_stock, pv.purchase_price, pv.purchase_gst_pct,
-            p.id AS product_id, p.name, p.brand, p.item_type,
+            p.id AS product_id, p.name, p.brand, p.item_type, p.image,
             c.name AS category_name, sc.name AS subcategory_name
      FROM product_variants pv
      JOIN products p ON pv.product_id = p.id
@@ -198,7 +212,7 @@ $pantMaterialsData = db()->fetchAll(
 
 $shirtMaterialsData = db()->fetchAll(
     "SELECT pv.id, pv.sku, pv.size, pv.current_stock, pv.purchase_price, pv.purchase_gst_pct,
-            p.id AS product_id, p.name, p.brand, p.item_type,
+            p.id AS product_id, p.name, p.brand, p.item_type, p.image,
             c.name AS category_name, sc.name AS subcategory_name
      FROM product_variants pv
      JOIN products p ON pv.product_id = p.id
@@ -421,7 +435,7 @@ window.SHIRT_KIT = <?= json_encode($shirtMaterialsData) ?>;
 <div class="alert alert-danger"><i class="fas fa-exclamation-circle"></i> <?= e($err) ?></div>
 <?php endforeach; ?>
 
-<form method="POST" id="purchaseForm" onsubmit="return validatePurchaseForm()">
+<form method="POST" id="purchaseForm" enctype="multipart/form-data" onsubmit="return validatePurchaseForm()">
   <?= csrfField() ?>
 
   <!-- Materials / Fabrics Items Consignment Card (TOP) -->
@@ -1024,6 +1038,20 @@ window.SHIRT_KIT = <?= json_encode($shirtMaterialsData) ?>;
         </div>
       </div>
 
+      <!-- Material / Fabric Swatch Image Upload -->
+      <div class="form-group mb-0" style="margin-top:14px;padding-top:12px;border-top:1px dashed #e2e8f0">
+        <label class="form-label" style="font-weight:600;display:flex;align-items:center;gap:6px">
+          <i class="fas fa-camera text-primary"></i> Material / Fabric Swatch Image 
+          <span class="text-muted" style="font-weight:400;font-size:0.8rem">(Optional — Store can see visual swatch)</span>
+        </label>
+        <div style="display:flex;align-items:center;gap:12px">
+          <input type="file" id="dm_material_image" class="form-control" accept="image/*" onchange="previewDynamicMaterialImage(this)" style="flex:1">
+          <div id="dm_img_preview_box" style="display:none;width:48px;height:48px;border-radius:8px;border:1px solid #cbd5e1;overflow:hidden;flex-shrink:0">
+            <img id="dm_img_preview_el" src="" style="width:100%;height:100%;object-fit:cover" alt="Preview">
+          </div>
+        </div>
+      </div>
+
       <!-- Live Summary & Preview Card -->
       <div style="background:#f8fafc;border:1px solid #cbd5e1;border-radius:8px;padding:12px 16px;margin-top:16px;display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:12px">
         <div>
@@ -1118,6 +1146,20 @@ window.SHIRT_KIT = <?= json_encode($shirtMaterialsData) ?>;
           <div class="form-group">
             <label class="form-label">Markup %</label>
             <input type="number" id="qa_markup_pct" class="form-control" step="0.01" min="0" value="<?= getSetting('default_profit_markup_pct', '40') ?>" required>
+          </div>
+        </div>
+
+        <!-- Quick Add Material Image -->
+        <div class="form-group mb-0" style="margin-top:8px">
+          <label class="form-label" style="font-weight:600;display:flex;align-items:center;gap:6px">
+            <i class="fas fa-camera text-primary"></i> Material / Fabric Image
+            <span class="text-muted" style="font-weight:400;font-size:0.8rem">(Optional — Store visual swatch)</span>
+          </label>
+          <div style="display:flex;align-items:center;gap:12px">
+            <input type="file" id="qa_image" class="form-control" accept="image/*" onchange="previewQuickAddImage(this)" style="flex:1">
+            <div id="qa_img_preview_box" style="display:none;width:48px;height:48px;border-radius:8px;border:1px solid #cbd5e1;overflow:hidden;flex-shrink:0">
+              <img id="qa_img_preview_el" src="" style="width:100%;height:100%;object-fit:cover" alt="Preview">
+            </div>
           </div>
         </div>
       </div>
@@ -1704,8 +1746,76 @@ function submitDynamicMaterial() {
     custom_spec: spec
   });
 
+  // Transfer image if selected in modal
+  const dmFile = document.getElementById('dm_material_image');
+  if (dmFile && dmFile.files && dmFile.files[0]) {
+    const rowFileInput = document.getElementById('item-file-' + pCount);
+    if (rowFileInput) {
+      try {
+        const dt = new DataTransfer();
+        dt.items.add(dmFile.files[0]);
+        rowFileInput.files = dt.files;
+        previewRowImage(pCount, rowFileInput);
+      } catch (err) {}
+    }
+    dmFile.value = '';
+    const prevBox = document.getElementById('dm_img_preview_box');
+    if (prevBox) prevBox.style.display = 'none';
+  }
+
   closeAddMaterialModal();
   showToast(`Added ${name} (${qty} ${unit}) to consignment table!`, 'success');
+}
+
+// Preview helper for Add Material Modal image
+function previewDynamicMaterialImage(input) {
+  const box = document.getElementById('dm_img_preview_box');
+  const img = document.getElementById('dm_img_preview_el');
+  if (input.files && input.files[0]) {
+    const reader = new FileReader();
+    reader.onload = function(e) {
+      if (img) img.src = e.target.result;
+      if (box) box.style.display = 'block';
+    };
+    reader.readAsDataURL(input.files[0]);
+  } else {
+    if (box) box.style.display = 'none';
+  }
+}
+
+// Preview helper for Quick Add Modal image
+function previewQuickAddImage(input) {
+  const box = document.getElementById('qa_img_preview_box');
+  const img = document.getElementById('qa_img_preview_el');
+  if (input.files && input.files[0]) {
+    const reader = new FileReader();
+    reader.onload = function(e) {
+      if (img) img.src = e.target.result;
+      if (box) box.style.display = 'block';
+    };
+    reader.readAsDataURL(input.files[0]);
+  } else {
+    if (box) box.style.display = 'none';
+  }
+}
+
+// Preview helper for individual consignment table row image
+function previewRowImage(idx, input) {
+  if (input.files && input.files[0]) {
+    const reader = new FileReader();
+    reader.onload = function(e) {
+      const thumb = document.getElementById('item-thumb-' + idx);
+      const placeholder = document.getElementById('item-placeholder-' + idx);
+      if (thumb) {
+        thumb.src = e.target.result;
+        thumb.style.display = 'block';
+      }
+      if (placeholder) {
+        placeholder.style.display = 'none';
+      }
+    };
+    reader.readAsDataURL(input.files[0]);
+  }
 }
 
 // ==============================================================================
@@ -1776,12 +1886,26 @@ function addPurchaseRow(p) {
   tr.id = 'pr-' + idx;
   tr.innerHTML = `
     <td>
-      <div style="font-weight:600;color:#0f172a;font-size:0.92rem">${escapeHtml(p.name)}</div>
-      <div style="display:flex;gap:6px;align-items:center;margin-top:3px;flex-wrap:wrap">
-        <span class="sku-badge" style="font-size:0.72rem">${escapeHtml(p.sku || 'NEW-MAT')}</span>
-        <span class="badge badge-info" style="font-size:0.72rem">${escapeHtml(unitLabel)}</span>
-        ${isManual ? `<span class="badge" style="font-size:0.72rem;background:#fef3c7;color:#92400e;border:1px solid #fde68a"><i class="fas fa-magic"></i> Manual Added</span>` : ''}
-        ${customSpec ? `<span class="badge" style="font-size:0.73rem;font-weight:600;background:#e0f2fe;color:#0369a1;border:1px solid #bae6fd"><i class="fas fa-tag"></i> ${escapeHtml(customSpec)}</span>` : ''}
+      <div style="display:flex;align-items:center;gap:10px">
+        <div style="position:relative;width:44px;height:44px;flex-shrink:0">
+          <img id="item-thumb-${idx}" src="${p.image_url || ''}" style="${p.image_url ? '' : 'display:none;'}width:44px;height:44px;border-radius:6px;object-fit:cover;border:1px solid #cbd5e1">
+          <div id="item-placeholder-${idx}" style="${p.image_url ? 'display:none;' : ''}width:44px;height:44px;border-radius:6px;background:#f8fafc;border:1px dashed #cbd5e1;display:flex;align-items:center;justify-content:center;color:#94a3b8;font-size:1.1rem;cursor:pointer" onclick="document.getElementById('item-file-${idx}').click()" title="Click to upload/attach material image">
+            <i class="fas fa-camera"></i>
+          </div>
+          <button type="button" class="btn btn-xs" style="position:absolute;bottom:-4px;right:-4px;background:#fff;border:1px solid #cbd5e1;border-radius:50%;width:18px;height:18px;padding:0;display:flex;align-items:center;justify-content:center;font-size:0.6rem;color:#475569" onclick="document.getElementById('item-file-${idx}').click()" title="Attach / Change Image">
+            <i class="fas fa-camera"></i>
+          </button>
+          <input type="file" name="item_image_${idx}" id="item-file-${idx}" accept="image/*" style="display:none" onchange="previewRowImage(${idx}, this)">
+        </div>
+        <div style="flex:1;min-width:0">
+          <div style="font-weight:600;color:#0f172a;font-size:0.92rem">${escapeHtml(p.name)}</div>
+          <div style="display:flex;gap:6px;align-items:center;margin-top:3px;flex-wrap:wrap">
+            <span class="sku-badge" style="font-size:0.72rem">${escapeHtml(p.sku || 'NEW-MAT')}</span>
+            <span class="badge badge-info" style="font-size:0.72rem">${escapeHtml(unitLabel)}</span>
+            ${isManual ? `<span class="badge" style="font-size:0.72rem;background:#fef3c7;color:#92400e;border:1px solid #fde68a"><i class="fas fa-magic"></i> Manual Added</span>` : ''}
+            ${customSpec ? `<span class="badge" style="font-size:0.73rem;font-weight:600;background:#e0f2fe;color:#0369a1;border:1px solid #bae6fd"><i class="fas fa-tag"></i> ${escapeHtml(customSpec)}</span>` : ''}
+          </div>
+        </div>
       </div>
       <input type="hidden" name="items[${idx}][variant_id]" value="${p.id || 0}" id="pvid-${idx}">
       <input type="hidden" name="items[${idx}][manual_name]" value="${escapeHtml(manualName)}">
@@ -1979,9 +2103,14 @@ function searchMainMaterial(q) {
             ? '<span class="badge badge-warning" style="font-size:0.7rem;"><i class="fas fa-scroll"></i> Fabric</span>'
             : '<span class="badge badge-primary" style="font-size:0.7rem;"><i class="fas fa-tshirt"></i> Garment</span>';
 
+          const thumbHtml = p.image_url 
+            ? `<img src="${p.image_url}" style="width:36px;height:36px;border-radius:6px;object-fit:cover;border:1px solid #cbd5e1;flex-shrink:0">`
+            : `<div style="width:36px;height:36px;border-radius:6px;background:#f1f5f9;display:flex;align-items:center;justify-content:center;color:#94a3b8;font-size:0.9rem;flex-shrink:0"><i class="fas fa-scroll"></i></div>`;
+
           html += `
-            <div class="material-search-item" data-index="${idx}">
-              <div>
+            <div class="material-search-item" data-index="${idx}" style="display:flex;align-items:center;gap:10px">
+              ${thumbHtml}
+              <div style="flex:1;min-width:0">
                 <div style="font-weight:600;color:#0f172a;font-size:0.92rem">
                   ${escapeHtml(p.name)} 
                   ${p.brand ? `<span style="font-weight:400;color:#7c3aed;font-size:0.8rem">(${escapeHtml(p.brand)})</span>` : ''}
@@ -2081,22 +2210,25 @@ function submitQuickAddMaterial(e) {
   const unitSelect = document.getElementById('qa_size').value;
   const unitValue  = unitSelect === 'Custom' ? document.getElementById('qa_custom_size').value.trim() : unitSelect;
 
-  const payload = {
-    csrf_token: window.CSRF_TOKEN,
-    name: document.getElementById('qa_name').value.trim(),
-    category_id: document.getElementById('qa_category_id').value,
-    subcategory_id: document.getElementById('qa_subcategory_id').value,
-    material_type: document.getElementById('qa_material_type').value.trim(),
-    size: unitValue || 'Meter',
-    purchase_price: document.getElementById('qa_purchase_price').value,
-    purchase_gst_pct: document.getElementById('qa_gst_pct').value,
-    profit_markup_pct: document.getElementById('qa_markup_pct').value
-  };
+  const formData = new FormData();
+  formData.append('csrf_token', window.CSRF_TOKEN);
+  formData.append('name', document.getElementById('qa_name').value.trim());
+  formData.append('category_id', document.getElementById('qa_category_id').value);
+  formData.append('subcategory_id', document.getElementById('qa_subcategory_id').value);
+  formData.append('material_type', document.getElementById('qa_material_type').value.trim());
+  formData.append('size', unitValue || 'Meter');
+  formData.append('purchase_price', document.getElementById('qa_purchase_price').value);
+  formData.append('purchase_gst_pct', document.getElementById('qa_gst_pct').value);
+  formData.append('profit_markup_pct', document.getElementById('qa_markup_pct').value);
+
+  const imgInput = document.getElementById('qa_image');
+  if (imgInput && imgInput.files && imgInput.files[0]) {
+    formData.append('image', imgInput.files[0]);
+  }
 
   fetch(window.APP_URL + '/api/quick_add_material.php', {
     method: 'POST',
-    headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
-    body: new URLSearchParams(payload)
+    body: formData
   })
   .then(res => res.json())
   .then(res => {
@@ -2105,6 +2237,10 @@ function submitQuickAddMaterial(e) {
     if (res.success && res.data) {
       showToast('Material "' + res.data.name + '" created!', 'success');
       closeModal('quickAddModal');
+      // Reset image preview
+      if (imgInput) imgInput.value = '';
+      const prevBox = document.getElementById('qa_img_preview_box');
+      if (prevBox) prevBox.style.display = 'none';
       addPurchaseRow(res.data);
     } else {
       showToast(res.message || 'Failed to create material', 'error');

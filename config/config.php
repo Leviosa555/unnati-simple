@@ -9,7 +9,7 @@ require_once __DIR__ . '/version_check.php';
 // Application
 define('APP_NAME', 'Unnatti ERP');
 define('APP_VERSION', '1.0.0');
-define('APP_URL', 'http://localhost/unnatti');
+define('APP_URL', 'http://localhost/unnatti-simple');
 define('APP_ROOT', dirname(__DIR__));
 
 // Paths
@@ -48,10 +48,11 @@ ini_set('error_log', APP_ROOT . '/logs/error.log');
 // Start session
 if (session_status() === PHP_SESSION_NONE) {
     session_name(SESSION_NAME);
+    $isHttps = (!empty($_SERVER['HTTPS']) && $_SERVER['HTTPS'] !== 'off') || (isset($_SERVER['SERVER_PORT']) && $_SERVER['SERVER_PORT'] == 443);
     session_set_cookie_params([
         'lifetime' => 0,
         'path'     => '/',
-        'secure'   => false,
+        'secure'   => $isHttps,
         'httponly' => true,
         'samesite' => 'Strict',
     ]);

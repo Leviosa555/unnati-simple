@@ -1,0 +1,474 @@
+<?php
+/**
+ * Fashion Kingdom: Production Cutting Entry
+ * Single Purpose: Log uniform / garment batch cutting and auto-deduct cloth and trims from inventory.
+ */
+require_once dirname(dirname(__DIR__)) . '/config/config.php';
+require_once dirname(dirname(__DIR__)) . '/includes/auth.php';
+require_once dirname(dirname(__DIR__)) . '/includes/functions.php';
+requireAdmin();
+
+$_SESSION['active_profile'] = 'fashion_kingdom';
+
+$errors = [];
+$successMsg = '';
+
+// Handle production submission
+if (($_SERVER['REQUEST_METHOD'] ?? '') === 'POST') {
+    validateCSRF();
+    $clientFirm     = sanitize($_POST['client_firm'] ?? '');
+    $batchOrderNo   = sanitize($_POST['batch_order_no'] ?? '');
+    $uniformCat     = sanitize($_POST['uniform_category'] ?? 'General Uniform');
+    $garmentType    = sanitize($_POST['garment_type'] ?? 'Uniform Shirt');
+    $productionDate = sanitize($_POST['production_date'] ?? date('Y-m-d'));
+    $tailorName     = sanitize($_POST['tailor_name'] ?? '');
+    $notes          = sanitize($_POST['notes'] ?? '');
+    
+    // Breakdown sizes
+    $sizes = $_POST['sizes'] ?? [];
+    $totalUnitsProduced = 0;
+    $totalFabricMeters  = 0;
+    $cleanBreakdown     = [];
+
+    foreach ($sizes as $s) {
+        $staffCount = (int)($s['count'] ?? 0);
+        $clothPerPc = (float)($s['cloth_per_pc'] ?? 0);
+        $sizeCollar = sanitize($s['collar'] ?? 'Standard');
+        if ($staffCount <= 0) continue;
+
+        $subCloth = round($staffCount * $clothPerPc, 2);
+        $totalUnitsProduced += $staffCount;
+        $totalFabricMeters += $subCloth;
+        $cleanBreakdown[] = [
+            'collar'       => $sizeCollar,
+            'count'        => $staffCount,
+            'cloth_per_pc' => $clothPerPc,
+            'subtotal'     => $subCloth
+        ];
+    }
+
+    // Material consumption lines
+    $materialsUsed = $_POST['materials_used'] ?? [];
+
+    if ($totalUnitsProduced <= 0) {
+        $errors[] = 'Please specify at least one staff/size quantity to produce.';
+    }
+    if (empty($materialsUsed)) {
+        $errors[] = 'Please select at least one fabric or trim consumed for this run.';
+    }
+
+    if (empty($errors)) {
+        try {
+            db()->beginTransaction();
+
+            $consumptionNo = 'CUT/' . date('Y/m') . '/' . str_pad((string)rand(1, 9999), 4, '0', STR_PAD_LEFT);
+
+            // 1. Insert consumption batch
+            $consumptionId = db()->insert(
+                "INSERT INTO material_consumptions (consumption_no, production_date, client_firm, batch_order_no, uniform_category, garment_type, units_produced, tailor_name, total_fabric_meters, size_breakdown, notes, created_by)
+                 VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+                [$consumptionNo, $productionDate, $clientFirm, $batchOrderNo, $uniformCat, $garmentType, $totalUnitsProduced, $tailorName, $totalFabricMeters, json_encode($cleanBreakdown), $notes, currentUserId()]
+            );
+
+            // 2. Insert items and deduct stock
+            foreach ($materialsUsed as $mu) {
+                $varId = (int)($mu['variant_id'] ?? 0);
+                $qtyUsed = (float)($mu['qty_used'] ?? 0);
+                $role = sanitize($mu['role'] ?? 'fabric');
+                $unit = sanitize($mu['unit'] ?? 'Meters');
+
+                if ($varId <= 0 || $qtyUsed <= 0) continue;
+
+                $variant = db()->fetchOne("SELECT id, current_stock FROM product_variants WHERE id = ?", [$varId]);
+                if (!$variant) continue;
+
+                $oldStock = (int)$variant['current_stock'];
+                $newStock = max(0, $oldStock - (int)ceil($qtyUsed));
+
+                db()->insert(
+                    "INSERT INTO material_consumption_items (consumption_id, variant_id, material_role, qty_used, unit, notes)
+                     VALUES (?, ?, ?, ?, ?, ?)",
+                    [$consumptionId, $varId, $role, $qtyUsed, $unit, "Used in $garmentType ($totalUnitsProduced pcs)"]
+                );
+
+                // Auto-deduct stock
+                db()->execute("UPDATE product_variants SET current_stock = ? WHERE id = ?", [$newStock, $varId]);
+
+                // Stock movement audit
+                db()->insert(
+                    "INSERT INTO stock_movements (variant_id, movement_type, qty_change, qty_before, qty_after, reference_id, reference_type, notes, created_by)
+                     VALUES (?, 'adjustment', ?, ?, ?, ?, 'production_consumption', ?, ?)",
+                    [$varId, -(int)ceil($qtyUsed), $oldStock, $newStock, $consumptionId, "Cutting run: $consumptionNo", currentUserId()]
+                );
+            }
+
+            db()->commit();
+            header('Location: ' . APP_URL . '/admin/fashion-kingdom/history.php?success=production_logged');
+            exit;
+
+        } catch (Exception $e) {
+            db()->rollBack();
+            $errors[] = 'Failed to save production: ' . $e->getMessage();
+        }
+    }
+}
+
+// Fetch active materials for dropdown
+$availableFabrics = db()->fetchAll("
+    SELECT pv.id, p.name, pv.size, pv.current_stock 
+    FROM product_variants pv 
+    JOIN products p ON pv.product_id = p.id 
+    WHERE pv.status = 'active' AND p.status = 'active' AND p.item_type = 'material' 
+      AND (p.name LIKE '%Fabric%' OR p.name LIKE '%Cloth%' OR pv.size LIKE '%Meter%')
+    ORDER BY p.name ASC
+");
+
+$availableTrims = db()->fetchAll("
+    SELECT pv.id, p.name, pv.size, pv.current_stock 
+    FROM product_variants pv 
+    JOIN products p ON pv.product_id = p.id 
+    WHERE pv.status = 'active' AND p.status = 'active' AND p.item_type = 'material' 
+      AND NOT (p.name LIKE '%Fabric%' OR p.name LIKE '%Cloth%' OR pv.size LIKE '%Meter%')
+    ORDER BY p.name ASC
+");
+
+$pageTitle  = 'Record Production & Cutting';
+$activePage = 'fk_production';
+$breadcrumb = [
+    ['label' => 'Fashion Kingdom', 'url' => APP_URL . '/admin/fashion-kingdom/index.php'],
+    ['label' => 'Production Entry']
+];
+
+include dirname(dirname(__DIR__)) . '/includes/header.php';
+?>
+<link rel="stylesheet" href="<?= APP_URL ?>/assets/css/fashion-kingdom.css">
+
+<div class="page-header d-flex justify-between align-center mb-3">
+  <div>
+    <h1 class="page-title"><i class="fas fa-cut text-danger mr-2"></i>Record Production &amp; Cutting</h1>
+    <p class="page-subtitle">Log finished uniform cuts, staff sizing &amp; auto-deduct raw materials from stock</p>
+  </div>
+  <div class="d-flex align-center gap-2">
+    <a href="<?= APP_URL ?>/admin/fashion-kingdom/estimator.php" class="btn btn-outline-primary"><i class="fas fa-calculator"></i> Open Estimator</a>
+    <a href="<?= APP_URL ?>/admin/fashion-kingdom/index.php" class="btn btn-light"><i class="fas fa-arrow-left"></i> Home</a>
+  </div>
+</div>
+
+<?php if (!empty($errors)): ?>
+<div class="alert alert-danger mb-3">
+  <ul class="mb-0 pl-3">
+    <?php foreach ($errors as $err): ?>
+      <li><?= e($err) ?></li>
+    <?php endforeach; ?>
+  </ul>
+</div>
+<?php endif; ?>
+
+<form method="POST" id="prodForm">
+  <?= csrfField() ?>
+
+  <!-- 1. Client & Batch Details -->
+  <div class="card p-4 mb-4">
+    <h3 style="font-size:1.05rem;font-weight:700;color:#0f172a;margin-bottom:16px">
+      <span class="badge badge-primary mr-1" style="font-size:0.8rem">1</span> Client &amp; Batch Order
+    </h3>
+    <div class="form-row" style="display:grid;grid-template-columns:repeat(auto-fit, minmax(220px, 1fr));gap:16px">
+      <div class="form-group mb-0">
+        <label class="form-label" style="font-weight:600">Client / Institution Name</label>
+        <input type="text" name="client_firm" class="form-control" placeholder="e.g. G4S Security Agency" value="<?= e($_POST['client_firm'] ?? '') ?>">
+      </div>
+
+      <div class="form-group mb-0">
+        <label class="form-label" style="font-weight:600">Batch Order Number</label>
+        <input type="text" name="batch_order_no" class="form-control" placeholder="e.g. SEC-2026-01" value="<?= e($_POST['batch_order_no'] ?? '') ?>">
+      </div>
+
+      <div class="form-group mb-0">
+        <label class="form-label" style="font-weight:600">Garment / Uniform Type <span class="text-danger">*</span></label>
+        <select name="garment_type" class="form-select" id="garmentTypeSelect" onchange="applyDefaultClothNorm(this.value)">
+          <option value="Security Guard Full Sleeve Shirt" selected>Security Guard Full Sleeve Shirt (Norm: 1.70m)</option>
+          <option value="Security Guard Half Sleeve Shirt">Security Guard Half Sleeve Shirt (Norm: 1.40m)</option>
+          <option value="Security Guard Trousers / Pants">Security Guard Trousers / Pants (Norm: 1.25m)</option>
+          <option value="Doctor / Hospital Apron">Doctor / Hospital Apron (Norm: 2.00m)</option>
+          <option value="Driver Safari Suit">Driver Safari Suit (Norm: 2.80m)</option>
+          <option value="Custom Garment">Custom Garment</option>
+        </select>
+      </div>
+
+      <div class="form-group mb-0">
+        <label class="form-label" style="font-weight:600">Production Date <span class="text-danger">*</span></label>
+        <input type="date" name="production_date" class="form-control" value="<?= e($_POST['production_date'] ?? date('Y-m-d')) ?>" required>
+      </div>
+
+      <div class="form-group mb-0">
+        <label class="form-label" style="font-weight:600">Master Tailor / Unit</label>
+        <input type="text" name="tailor_name" class="form-control" placeholder="e.g. Master Ramesh / Unit 1">
+      </div>
+    </div>
+  </div>
+
+  <!-- 2. Staff Sizing Breakdown -->
+  <div class="card p-4 mb-4">
+    <div class="d-flex justify-between align-center mb-3">
+      <h3 style="font-size:1.05rem;font-weight:700;color:#0f172a;margin:0">
+        <span class="badge badge-primary mr-1" style="font-size:0.8rem">2</span> Staff Size Breakdown &amp; Cloth Required
+      </h3>
+      <button type="button" class="btn btn-sm btn-outline-primary" onclick="addSizeRow()">
+        <i class="fas fa-plus"></i> Add Size Row
+      </button>
+    </div>
+
+    <div class="table-responsive-fk mb-3">
+      <table class="data-table" id="sizesTable">
+        <thead>
+          <tr>
+            <th style="width:160px">Size / Collar</th>
+            <th style="width:140px">Staff Qty (Pcs)</th>
+            <th style="width:160px">Cloth / Pc (Meters)</th>
+            <th class="text-right" style="width:140px">Subtotal Cloth</th>
+            <th style="width:40px"></th>
+          </tr>
+        </thead>
+        <tbody id="sizesBody">
+          <!-- Rows will be injected -->
+        </tbody>
+      </table>
+    </div>
+
+    <div class="d-flex justify-between align-center p-3 bg-light rounded flex-wrap gap-2">
+      <div>
+        <span class="text-muted text-sm">Total Uniforms to Cut:</span>
+        <strong id="totalUnitsBadge" class="ml-1" style="font-size:1.15rem;color:#0f172a">0 pcs</strong>
+      </div>
+      <div>
+        <span class="text-muted text-sm">Estimated Total Fabric Needed:</span>
+        <strong id="totalFabricNeededBadge" class="ml-1" style="font-size:1.25rem;color:#2563eb">0.00 m</strong>
+      </div>
+    </div>
+  </div>
+
+  <!-- 3. Materials Consumed (Fabric & Trims Auto-Deduction) -->
+  <div class="card p-4 mb-4">
+    <div class="d-flex justify-between align-center mb-3">
+      <h3 style="font-size:1.05rem;font-weight:700;color:#0f172a;margin:0">
+        <span class="badge badge-primary mr-1" style="font-size:0.8rem">3</span> Materials Consumed &amp; Deducted From Stock
+      </h3>
+      <button type="button" class="btn btn-sm btn-outline-primary" onclick="addMaterialConsumedRow()">
+        <i class="fas fa-plus"></i> Add Material
+      </button>
+    </div>
+
+    <div class="table-responsive-fk mb-3">
+      <table class="data-table" id="consumedTable">
+        <thead>
+          <tr>
+            <th style="min-width:240px">Material from Inventory</th>
+            <th style="width:140px">Role</th>
+            <th style="width:140px">Qty Consumed</th>
+            <th style="width:110px">Unit</th>
+            <th style="width:40px"></th>
+          </tr>
+        </thead>
+        <tbody id="consumedBody">
+          <!-- Consumed rows injected here -->
+        </tbody>
+      </table>
+    </div>
+
+    <div class="d-flex justify-end gap-2 mt-4 pt-3" style="border-top:1px solid #e2e8f0">
+      <a href="<?= APP_URL ?>/admin/fashion-kingdom/index.php" class="btn btn-light">Cancel</a>
+      <button type="submit" class="btn btn-touch btn-danger">
+        <i class="fas fa-check-circle mr-1"></i> Confirm Cutting &amp; Deduct Stock
+      </button>
+    </div>
+  </div>
+</form>
+
+<script>
+const AVAILABLE_FABRICS = <?= json_encode($availableFabrics) ?>;
+const AVAILABLE_TRIMS = <?= json_encode($availableTrims) ?>;
+
+let defaultClothPerPc = 1.70;
+
+function applyDefaultClothNorm(garment) {
+  if (garment.includes('Full Sleeve')) defaultClothPerPc = 1.70;
+  else if (garment.includes('Half Sleeve')) defaultClothPerPc = 1.40;
+  else if (garment.includes('Trousers') || garment.includes('Pant')) defaultClothPerPc = 1.25;
+  else if (garment.includes('Apron')) defaultClothPerPc = 2.00;
+  else if (garment.includes('Safari')) defaultClothPerPc = 2.80;
+  else defaultClothPerPc = 1.50;
+
+  document.querySelectorAll('#sizesBody .cloth-per-pc-input').forEach(inp => {
+    inp.value = defaultClothPerPc.toFixed(2);
+  });
+  recalcSizes();
+}
+
+function addSizeRow(collarVal = '38 (S)', countVal = 10) {
+  const tbody = document.getElementById('sizesBody');
+  const rowId = Date.now() + Math.random().toString(36).substring(2, 6);
+
+  const tr = document.createElement('tr');
+  tr.id = `srow_${rowId}`;
+  tr.innerHTML = `
+    <td>
+      <select name="sizes[${rowId}][collar]" class="form-select">
+        <option value="36 (XS)">36 (XS)</option>
+        <option value="38 (S)" ${collarVal === '38 (S)' ? 'selected' : ''}>38 (S)</option>
+        <option value="40 (M)" ${collarVal === '40 (M)' ? 'selected' : ''}>40 (M)</option>
+        <option value="42 (L)" ${collarVal === '42 (L)' ? 'selected' : ''}>42 (L)</option>
+        <option value="44 (XL)" ${collarVal === '44 (XL)' ? 'selected' : ''}>44 (XL)</option>
+        <option value="46 (XXL)">46 (XXL)</option>
+        <option value="Free Size">Free Size</option>
+      </select>
+    </td>
+    <td>
+      <input type="number" min="1" name="sizes[${rowId}][count]" class="form-control text-right staff-count-input" value="${countVal}" oninput="recalcSizes()">
+    </td>
+    <td>
+      <input type="number" step="0.05" min="0.1" name="sizes[${rowId}][cloth_per_pc]" class="form-control text-right cloth-per-pc-input" value="${defaultClothPerPc.toFixed(2)}" oninput="recalcSizes()">
+    </td>
+    <td class="text-right">
+      <strong class="subtotal-cloth-text" style="color:#0f172a">0.00 m</strong>
+    </td>
+    <td class="text-center">
+      <button type="button" class="btn-icon btn-sm btn-icon-danger" onclick="removeSizeRow('${rowId}')">&times;</button>
+    </td>
+  `;
+  tbody.appendChild(tr);
+  recalcSizes();
+}
+
+function removeSizeRow(rowId) {
+  const r = document.getElementById(`srow_${rowId}`);
+  if (r) {
+    r.remove();
+    recalcSizes();
+  }
+}
+
+function recalcSizes() {
+  let totalUnits = 0;
+  let totalFabric = 0;
+
+  document.querySelectorAll('#sizesBody tr').forEach(row => {
+    const count = parseInt(row.querySelector('.staff-count-input').value) || 0;
+    const norm = parseFloat(row.querySelector('.cloth-per-pc-input').value) || 0;
+    const sub = count * norm;
+    totalUnits += count;
+    totalFabric += sub;
+    row.querySelector('.subtotal-cloth-text').textContent = sub.toFixed(2) + ' m';
+  });
+
+  document.getElementById('totalUnitsBadge').textContent = totalUnits + ' pcs';
+  document.getElementById('totalFabricNeededBadge').textContent = totalFabric.toFixed(2) + ' m';
+
+  // Auto update first fabric consumed row if exists
+  const firstConsumedQty = document.querySelector('#consumedBody .consumed-qty-input');
+  if (firstConsumedQty && parseFloat(firstConsumedQty.value) === 0) {
+    firstConsumedQty.value = totalFabric.toFixed(2);
+  }
+}
+
+function addMaterialConsumedRow(isFabric = true) {
+  const tbody = document.getElementById('consumedBody');
+  const rowId = Date.now() + Math.random().toString(36).substring(2, 6);
+  const items = isFabric ? AVAILABLE_FABRICS : AVAILABLE_TRIMS;
+
+  let options = '<option value="">-- Choose from inventory --</option>';
+  items.forEach(it => {
+    options += `<option value="${it.id}">${escapeHtml(it.name)} (${escapeHtml(it.size || '')}) - Stock: ${it.current_stock}</option>`;
+  });
+
+  const tr = document.createElement('tr');
+  tr.id = `crow_${rowId}`;
+  tr.innerHTML = `
+    <td>
+      <select name="materials_used[${rowId}][variant_id]" class="form-select" required>
+        ${options}
+      </select>
+    </td>
+    <td>
+      <select name="materials_used[${rowId}][role]" class="form-select">
+        <option value="Fabric" ${isFabric ? 'selected' : ''}>Fabric</option>
+        <option value="Buttons" ${!isFabric ? 'selected' : ''}>Buttons</option>
+        <option value="Canvas">Canvas</option>
+        <option value="Zipper">Zipper</option>
+        <option value="Hook">Hook</option>
+        <option value="Thread">Thread</option>
+      </select>
+    </td>
+    <td>
+      <input type="number" step="any" min="0.1" name="materials_used[${rowId}][qty_used]" class="form-control text-right consumed-qty-input" value="0" required>
+    </td>
+    <td>
+      <input type="text" name="materials_used[${rowId}][unit]" class="form-control" value="${isFabric ? 'Meters' : 'Pieces'}">
+    </td>
+    <td class="text-center">
+      <button type="button" class="btn-icon btn-sm btn-icon-danger" onclick="this.closest('tr').remove()">&times;</button>
+    </td>
+  `;
+  tbody.appendChild(tr);
+}
+
+function escapeHtml(str) {
+  const d = document.createElement('div');
+  d.textContent = str;
+  return d.innerHTML;
+}
+
+// Initialise default size breakdown or load from estimator
+document.addEventListener('DOMContentLoaded', () => {
+  const urlParams = new URLSearchParams(window.location.search);
+  const fromEstimator = urlParams.get('from') === 'estimator';
+  let appliedRun = null;
+  if (fromEstimator) {
+    try {
+      appliedRun = JSON.parse(sessionStorage.getItem('fk_estimator_run'));
+    } catch(e) {}
+  }
+
+  if (appliedRun && appliedRun.materials && appliedRun.materials.length > 0) {
+    // Fill garment select
+    const gSelect = document.getElementById('garmentTypeSelect');
+    if (gSelect) {
+      if (appliedRun.garment === 'full_shirt') gSelect.value = 'Security Guard Full Sleeve Shirt';
+      else if (appliedRun.garment === 'half_shirt') gSelect.value = 'Security Guard Half Sleeve Shirt';
+      else if (appliedRun.garment === 'trouser') gSelect.value = 'Security Guard Trousers / Pants';
+      else if (appliedRun.garment === 'apron') gSelect.value = 'Doctor / Hospital Apron';
+    }
+
+    const estPcs = appliedRun.feasiblePcs > 0 ? appliedRun.feasiblePcs : 10;
+    addSizeRow('40 (M)', estPcs);
+
+    // Populate materials
+    const tbody = document.getElementById('consumedBody');
+    if (tbody) tbody.innerHTML = '';
+    appliedRun.materials.forEach(m => {
+      if (m.id === 'manual_fabric') return;
+      const isFabric = (m.unit || '').toLowerCase().includes('meter');
+      addMaterialConsumedRow(isFabric);
+      const lastRow = tbody.lastElementChild;
+      if (lastRow) {
+        const sel = lastRow.querySelector('select[name*="[variant_id]"]');
+        const qtyInp = lastRow.querySelector('.consumed-qty-input');
+        const unitInp = lastRow.querySelector('input[name*="[unit]"]');
+        if (sel) sel.value = m.id;
+        if (qtyInp) qtyInp.value = m.allocatedQty || m.stock;
+        if (unitInp) unitInp.value = m.unit;
+      }
+    });
+    sessionStorage.removeItem('fk_estimator_run');
+    if (typeof showToast === 'function') {
+      showToast('Loaded materials and garment from Estimator!', 'success');
+    }
+  } else {
+    addSizeRow('38 (S)', 10);
+    addSizeRow('40 (M)', 20);
+    addMaterialConsumedRow(true); // Fabric line
+    addMaterialConsumedRow(false); // Trims/Buttons line
+  }
+});
+</script>
+
+<?php include dirname(dirname(__DIR__)) . '/includes/footer.php'; ?>

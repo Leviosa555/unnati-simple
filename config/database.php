@@ -4,11 +4,16 @@
  * PHP 8.4.27+ Required - Security Patched
  */
 
-define('DB_HOST',    '127.0.0.1');
-define('DB_NAME',    'mini_erp');
-define('DB_USER',    'root');
-define('DB_PASS',    '');
-define('DB_CHARSET', 'utf8mb4');
+// Load local credentials outside version control if present
+if (file_exists(__DIR__ . '/db_config.php')) {
+    require_once __DIR__ . '/db_config.php';
+}
+
+if (!defined('DB_HOST'))    define('DB_HOST',    getenv('DB_HOST') ?: '127.0.0.1');
+if (!defined('DB_NAME'))    define('DB_NAME',    getenv('DB_NAME') ?: 'mini_erp');
+if (!defined('DB_USER'))    define('DB_USER',    getenv('DB_USER') ?: 'root');
+if (!defined('DB_PASS'))    define('DB_PASS',    getenv('DB_PASS') !== false ? getenv('DB_PASS') : '');
+if (!defined('DB_CHARSET')) define('DB_CHARSET', 'utf8mb4');
 
 class Database {
     private static $instance = null;

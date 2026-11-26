@@ -69,7 +69,7 @@ $activePage   = $activePage ?? '';
                 <nav class="breadcrumb-nav" aria-label="breadcrumb">
                     <ol class="breadcrumb">
                         <li class="breadcrumb-item">
-                            <a href="<?= APP_URL ?>/<?= $role === 'admin' ? ($activeProfile === 'fashion_kingdom' ? 'admin/purchases/materials.php' : 'admin/dashboard.php') : 'employee/dashboard.php' ?>">
+                            <a href="<?= APP_URL ?>/<?= $role === 'admin' ? ($activeProfile === 'fashion_kingdom' ? 'admin/fashion-kingdom/index.php' : 'admin/dashboard.php') : 'employee/dashboard.php' ?>">
                                 <i class="fas fa-home"></i>
                             </a>
                         </li>
@@ -103,13 +103,13 @@ $activePage   = $activePage ?? '';
                             <?php endif; ?>
                         </div>
                         <?php if ($notifLowStockCount > 0): ?>
-                        <a href="<?= APP_URL ?>/<?= ($activeProfile === 'fashion_kingdom') ? 'admin/purchases/materials.php?filter=low_stock' : 'admin/products/index.php?filter=low_stock' ?>" class="dropdown-item">
+                        <a href="<?= APP_URL ?>/<?= ($activeProfile === 'fashion_kingdom') ? 'admin/fashion-kingdom/stock.php?filter=low_stock' : 'admin/products/index.php?filter=low_stock' ?>" class="dropdown-item">
                             <i class="fas fa-exclamation-triangle text-warning"></i>
                             <?= $notifLowStockCount ?> item(s) with low stock
                         </a>
                         <?php endif; ?>
                         <?php if ($notifOutStockCount > 0): ?>
-                        <a href="<?= APP_URL ?>/<?= ($activeProfile === 'fashion_kingdom') ? 'admin/purchases/materials.php?filter=out_of_stock' : 'admin/products/index.php?filter=out_of_stock' ?>" class="dropdown-item">
+                        <a href="<?= APP_URL ?>/<?= ($activeProfile === 'fashion_kingdom') ? 'admin/fashion-kingdom/stock.php?filter=out_of_stock' : 'admin/products/index.php?filter=out_of_stock' ?>" class="dropdown-item">
                             <i class="fas fa-times-circle text-danger"></i>
                             <?= $notifOutStockCount ?> item(s) out of stock
                         </a>

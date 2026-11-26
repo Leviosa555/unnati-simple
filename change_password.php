@@ -27,6 +27,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
             $hashed = password_hash($new, PASSWORD_DEFAULT, ['cost' => 12]);
             db()->execute("UPDATE users SET password = ?, updated_at = NOW() WHERE id = ?", [$hashed, $user['id']]);
             logActivity('Changed password', 'auth', $user['id'], 'user');
+            unset($_SESSION['force_password_change']);
             $success = 'Password changed successfully.';
         }
     }
@@ -36,6 +37,11 @@ $pageTitle  = 'Change Password';
 $activePage = 'change_password';
 include __DIR__ . '/includes/header.php';
 ?>
+<?php if (isset($_GET['forced']) || !empty($_SESSION['force_password_change'])): ?>
+<div class="alert alert-warning mb-3">
+    <i class="fas fa-exclamation-triangle mr-1"></i> <strong>Default password detected:</strong> For security, please choose a strong new password before accessing the system.
+</div>
+<?php endif; ?>
 <div class="page-header">
     <div class="page-header-left">
         <h1 class="page-title"><i class="fas fa-key text-primary" style="margin-right:10px"></i>Change Password</h1>

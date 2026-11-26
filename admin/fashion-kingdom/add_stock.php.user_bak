@@ -1,0 +1,380 @@
+<?php
+/**
+ * Fashion Kingdom: Receive Stock (Inward)
+ * Step-by-step inward wizard: Pick supplier -> Add items -> Review -> Save
+ */
+require_once dirname(dirname(__DIR__)) . '/config/config.php';
+require_once dirname(dirname(__DIR__)) . '/includes/auth.php';
+require_once dirname(dirname(__DIR__)) . '/includes/functions.php';
+requireAdmin();
+
+$_SESSION['active_profile'] = 'fashion_kingdom';
+
+$errors = [];
+$successMsg = '';
+
+// Handle form submission
+if (($_SERVER['REQUEST_METHOD'] ?? '') === 'POST') {
+    validateCSRF();
+    $supplierName   = sanitize($_POST['supplier_name'] ?? '');
+    $invoiceNo      = sanitize($_POST['supplier_invoice_no'] ?? '');
+    $purchaseDate   = sanitize($_POST['purchase_date'] ?? date('Y-m-d'));
+    $notes          = sanitize($_POST['notes'] ?? '');
+    $items          = $_POST['items'] ?? [];
+
+    if (empty($supplierName)) {
+        $errors[] = 'Please enter or select a supplier / mill name.';
+    }
+    if (empty($items) || !is_array($items)) {
+        $errors[] = 'Please add at least one material to inward.';
+    }
+
+    if (empty($errors)) {
+        try {
+            db()->beginTransaction();
+
+            // 1. Get or create supplier
+            $supplier = db()->fetchOne("SELECT id FROM suppliers WHERE name = ?", [$supplierName]);
+            if ($supplier) {
+                $supplierId = (int)$supplier['id'];
+            } else {
+                $supplierId = db()->insert("INSERT INTO suppliers (name, status) VALUES (?, 'active')", [$supplierName]);
+            }
+
+            // 2. Generate purchase number
+            $purchaseNo = 'PO/' . date('Y/m') . '/' . str_pad((string)rand(1, 9999), 4, '0', STR_PAD_LEFT);
+            $totalAmount = 0;
+            $validItems = [];
+
+            foreach ($items as $item) {
+                $variantId = (int)($item['variant_id'] ?? 0);
+                $qty = (float)($item['qty'] ?? 0);
+                $price = (float)($item['price'] ?? 0);
+                $gstPct = (float)($item['gst_pct'] ?? 5.0);
+
+                if ($variantId <= 0 || $qty <= 0) continue;
+
+                $variant = db()->fetchOne("SELECT id, current_stock, purchase_price_with_gst FROM product_variants WHERE id = ?", [$variantId]);
+                if (!$variant) continue;
+
+                $gstAmount = round($price * ($gstPct / 100), 2);
+                $priceWithGst = $price + $gstAmount;
+                $lineTotal = round($qty * $priceWithGst, 2);
+                $totalAmount += $lineTotal;
+
+                $validItems[] = [
+                    'variant_id'    => $variantId,
+                    'qty'           => $qty,
+                    'price'         => $price,
+                    'gst_pct'       => $gstPct,
+                    'gst_amount'    => $gstAmount,
+                    'price_with_gst'=> $priceWithGst,
+                    'line_total'    => $lineTotal,
+                    'old_stock'     => (int)$variant['current_stock']
+                ];
+            }
+
+            if (empty($validItems)) {
+                throw new Exception('No valid items found in the inward entry.');
+            }
+
+            // 3. Create purchase record
+            $purchaseId = db()->insert(
+                "INSERT INTO purchases (purchase_no, purchase_date, supplier_id, supplier_invoice_no, total_amount, notes, status, created_by)
+                 VALUES (?, ?, ?, ?, ?, ?, 'active', ?)",
+                [$purchaseNo, $purchaseDate, $supplierId, $invoiceNo, $totalAmount, $notes, currentUserId()]
+            );
+
+            // 4. Record purchase items & update stock
+            foreach ($validItems as $vi) {
+                db()->insert(
+                    "INSERT INTO purchase_items (purchase_id, variant_id, qty, purchase_price, purchase_gst_pct, purchase_gst_amount, purchase_price_with_gst, total_amount, remaining_qty)
+                     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)",
+                    [$purchaseId, $vi['variant_id'], (int)$vi['qty'], $vi['price'], $vi['gst_pct'], $vi['gst_amount'], $vi['price_with_gst'], $vi['line_total'], (int)$vi['qty']]
+                );
+
+                $newStock = $vi['old_stock'] + (int)$vi['qty'];
+                db()->execute(
+                    "UPDATE product_variants SET current_stock = ?, purchase_price = ?, purchase_gst_pct = ?, purchase_gst_amount = ?, purchase_price_with_gst = ? WHERE id = ?",
+                    [$newStock, $vi['price'], $vi['gst_pct'], $vi['gst_amount'], $vi['price_with_gst'], $vi['variant_id']]
+                );
+
+                // Stock movement audit log
+                db()->insert(
+                    "INSERT INTO stock_movements (variant_id, movement_type, qty_change, qty_before, qty_after, reference_id, reference_type, notes, created_by)
+                     VALUES (?, 'purchase', ?, ?, ?, ?, 'purchase', ?, ?)",
+                    [$vi['variant_id'], (int)$vi['qty'], $vi['old_stock'], $newStock, $purchaseId, "Stock Inward: $purchaseNo", currentUserId()]
+                );
+            }
+
+            db()->commit();
+            header('Location: ' . APP_URL . '/admin/fashion-kingdom/stock.php?success=stock_added');
+            exit;
+
+        } catch (Exception $e) {
+            db()->rollBack();
+            $errors[] = 'Failed to save stock: ' . $e->getMessage();
+        }
+    }
+}
+
+// Fetch available suppliers and active materials for dropdown
+$suppliers = db()->fetchAll("SELECT id, name FROM suppliers WHERE status = 'active' ORDER BY name ASC");
+$materialsList = db()->fetchAll("
+    SELECT pv.id AS variant_id, pv.sku, pv.size, pv.current_stock, pv.purchase_price, pv.purchase_gst_pct,
+           p.name AS product_name, COALESCE(c.name, 'General') AS cat_name
+    FROM product_variants pv
+    JOIN products p ON pv.product_id = p.id
+    LEFT JOIN categories c ON p.category_id = c.id
+    WHERE pv.status = 'active' AND p.status = 'active' AND p.item_type = 'material'
+    ORDER BY p.name ASC
+");
+
+$pageTitle  = 'Receive Stock (Inward)';
+$activePage = 'fk_add_stock';
+$breadcrumb = [
+    ['label' => 'Fashion Kingdom', 'url' => APP_URL . '/admin/fashion-kingdom/index.php'],
+    ['label' => 'Stock', 'url' => APP_URL . '/admin/fashion-kingdom/stock.php'],
+    ['label' => 'Receive Stock']
+];
+
+include dirname(dirname(__DIR__)) . '/includes/header.php';
+?>
+<link rel="stylesheet" href="<?= APP_URL ?>/assets/css/fashion-kingdom.css">
+
+<div class="page-header d-flex justify-between align-center mb-3">
+  <div>
+    <h1 class="page-title"><i class="fas fa-truck-loading text-success mr-2"></i>Receive Stock (Inward)</h1>
+    <p class="page-subtitle">Log incoming fabrics, buttons, rolls and trims from suppliers</p>
+  </div>
+  <div>
+    <a href="<?= APP_URL ?>/admin/fashion-kingdom/stock.php" class="btn btn-light"><i class="fas fa-arrow-left"></i> Back to Stock</a>
+  </div>
+</div>
+
+<?php if (!empty($errors)): ?>
+<div class="alert alert-danger mb-3">
+  <ul class="mb-0 pl-3">
+    <?php foreach ($errors as $err): ?>
+      <li><?= e($err) ?></li>
+    <?php endforeach; ?>
+  </ul>
+</div>
+<?php endif; ?>
+
+<!-- Step Indicator -->
+<div class="fk-wizard-steps mb-4">
+  <div class="fk-step-item active" id="stepIndicator1">
+    <span class="fk-step-badge">1</span>
+    <span>Supplier &amp; Date</span>
+  </div>
+  <i class="fas fa-chevron-right text-muted"></i>
+  <div class="fk-step-item active" id="stepIndicator2">
+    <span class="fk-step-badge">2</span>
+    <span>Add Items</span>
+  </div>
+  <i class="fas fa-chevron-right text-muted"></i>
+  <div class="fk-step-item active" id="stepIndicator3">
+    <span class="fk-step-badge">3</span>
+    <span>Review &amp; Save</span>
+  </div>
+</div>
+
+<form method="POST" id="inwardForm">
+  <?= csrfField() ?>
+
+  <!-- Step 1: Supplier & Date -->
+  <div class="card p-4 mb-4">
+    <h3 style="font-size:1.05rem;font-weight:700;color:#0f172a;margin-bottom:16px">
+      <span class="badge badge-primary mr-1" style="font-size:0.8rem">Step 1</span> Supplier &amp; Invoice Info
+    </h3>
+    <div class="form-row" style="display:grid;grid-template-columns:repeat(auto-fit, minmax(220px, 1fr));gap:16px">
+      <div class="form-group mb-0">
+        <label class="form-label" style="font-weight:600">Supplier / Mill Name <span class="text-danger">*</span></label>
+        <input type="text" name="supplier_name" id="supplierNameInput" list="suppliersDatalist" class="form-control" placeholder="Type or select supplier..." required value="<?= e($_POST['supplier_name'] ?? '') ?>">
+        <datalist id="suppliersDatalist">
+          <?php foreach ($suppliers as $s): ?>
+            <option value="<?= e($s['name']) ?>"></option>
+          <?php endforeach; ?>
+        </datalist>
+      </div>
+
+      <div class="form-group mb-0">
+        <label class="form-label" style="font-weight:600">Supplier Invoice / Bill No.</label>
+        <input type="text" name="supplier_invoice_no" class="form-control" placeholder="e.g. MILL-9821" value="<?= e($_POST['supplier_invoice_no'] ?? '') ?>">
+      </div>
+
+      <div class="form-group mb-0">
+        <label class="form-label" style="font-weight:600">Received Date <span class="text-danger">*</span></label>
+        <input type="date" name="purchase_date" class="form-control" value="<?= e($_POST['purchase_date'] ?? date('Y-m-d')) ?>" required>
+      </div>
+    </div>
+  </div>
+
+  <!-- Step 2: Add Materials -->
+  <div class="card p-4 mb-4">
+    <div class="d-flex justify-between align-center mb-3">
+      <h3 style="font-size:1.05rem;font-weight:700;color:#0f172a;margin:0">
+        <span class="badge badge-primary mr-1" style="font-size:0.8rem">Step 2</span> Materials Received
+      </h3>
+      <a href="<?= APP_URL ?>/admin/fashion-kingdom/add_material.php" target="_blank" class="text-sm text-primary">
+        <i class="fas fa-plus"></i> Not in list? Create New Material
+      </a>
+    </div>
+
+    <div class="table-responsive-fk mb-3">
+      <table class="data-table" id="inwardItemsTable">
+        <thead>
+          <tr>
+            <th style="min-width:220px">Select Material</th>
+            <th style="width:130px">Quantity (Meters / Pcs)</th>
+            <th style="width:130px">Rate / Unit (₹)</th>
+            <th style="width:100px">GST %</th>
+            <th class="text-right" style="width:130px">Line Total (₹)</th>
+            <th style="width:40px"></th>
+          </tr>
+        </thead>
+        <tbody id="inwardItemsBody">
+          <!-- Rows inserted via JS -->
+        </tbody>
+      </table>
+    </div>
+
+    <button type="button" class="btn btn-sm btn-outline-primary" onclick="addInwardItemRow()">
+      <i class="fas fa-plus"></i> Add Another Material
+    </button>
+  </div>
+
+  <!-- Step 3: Summary & Submit -->
+  <div class="card p-4 mb-4">
+    <h3 style="font-size:1.05rem;font-weight:700;color:#0f172a;margin-bottom:16px">
+      <span class="badge badge-primary mr-1" style="font-size:0.8rem">Step 3</span> Review &amp; Confirm
+    </h3>
+    <div class="d-flex justify-between align-center flex-wrap gap-3">
+      <div style="flex:1;min-width:240px">
+        <label class="form-label" style="font-weight:600">Notes / Remarks</label>
+        <input type="text" name="notes" class="form-control" placeholder="Optional notes e.g. Received in 2 bales via transport...">
+      </div>
+      <div style="text-align:right">
+        <span class="text-sm text-muted d-block">Grand Total (incl. GST):</span>
+        <span id="inwardGrandTotal" style="font-size:1.6rem;font-weight:800;color:#059669">₹0.00</span>
+      </div>
+    </div>
+
+    <div class="d-flex justify-end gap-2 mt-4 pt-3" style="border-top:1px solid #e2e8f0">
+      <a href="<?= APP_URL ?>/admin/fashion-kingdom/stock.php" class="btn btn-light">Cancel</a>
+      <button type="submit" class="btn btn-touch btn-success">
+        <i class="fas fa-check-circle mr-1"></i> Save Inward &amp; Update Stock
+      </button>
+    </div>
+  </div>
+</form>
+
+<script>
+const AVAILABLE_MATERIALS = <?= json_encode($materialsList) ?>;
+
+function addInwardItemRow(defaultVariantId = 0) {
+  const tbody = document.getElementById('inwardItemsBody');
+  const rowId = Date.now() + Math.random().toString(36).substring(2, 6);
+  
+  let optionsHtml = '<option value="">-- Choose Material --</option>';
+  AVAILABLE_MATERIALS.forEach(m => {
+    const sel = (m.variant_id == defaultVariantId) ? 'selected' : '';
+    optionsHtml += `<option value="${m.variant_id}" data-price="${m.purchase_price}" data-gst="${m.purchase_gst_pct}" ${sel}>${escapeHtml(m.product_name)} (${escapeHtml(m.size || 'Standard')}) - Stock: ${m.current_stock}</option>`;
+  });
+
+  const tr = document.createElement('tr');
+  tr.id = `row_${rowId}`;
+  tr.innerHTML = `
+    <td>
+      <select name="items[${rowId}][variant_id]" class="form-select material-select" required onchange="onMaterialChange(this, '${rowId}')">
+        ${optionsHtml}
+      </select>
+    </td>
+    <td>
+      <input type="number" step="any" min="1" name="items[${rowId}][qty]" class="form-control text-right qty-input" value="1" required oninput="calcRow('${rowId}')">
+    </td>
+    <td>
+      <input type="number" step="any" min="0" name="items[${rowId}][price]" class="form-control text-right price-input" value="0.00" required oninput="calcRow('${rowId}')">
+    </td>
+    <td>
+      <select name="items[${rowId}][gst_pct]" class="form-select gst-select" onchange="calcRow('${rowId}')">
+        <option value="0">0%</option>
+        <option value="5" selected>5%</option>
+        <option value="12">12%</option>
+        <option value="18">18%</option>
+      </select>
+    </td>
+    <td class="text-right">
+      <strong class="line-total-text" style="color:#0f172a">₹0.00</strong>
+    </td>
+    <td class="text-center">
+      <button type="button" class="btn-icon btn-sm btn-icon-danger" onclick="removeRow('${rowId}')" title="Remove">&times;</button>
+    </td>
+  `;
+  tbody.appendChild(tr);
+  calcRow(rowId);
+}
+
+function onMaterialChange(selectElem, rowId) {
+  const opt = selectElem.options[selectElem.selectedIndex];
+  const price = opt.getAttribute('data-price') || '0.00';
+  const gst = opt.getAttribute('data-gst') || '5';
+
+  const row = document.getElementById(`row_${rowId}`);
+  if (row) {
+    row.querySelector('.price-input').value = parseFloat(price).toFixed(2);
+    const gstSelect = row.querySelector('.gst-select');
+    if (gstSelect) gstSelect.value = parseInt(gst) || 5;
+    calcRow(rowId);
+  }
+}
+
+function calcRow(rowId) {
+  const row = document.getElementById(`row_${rowId}`);
+  if (!row) return;
+
+  const qty = parseFloat(row.querySelector('.qty-input').value) || 0;
+  const price = parseFloat(row.querySelector('.price-input').value) || 0;
+  const gstPct = parseFloat(row.querySelector('.gst-select').value) || 0;
+
+  const lineBeforeGst = qty * price;
+  const lineGst = lineBeforeGst * (gstPct / 100);
+  const lineTotal = lineBeforeGst + lineGst;
+
+  row.querySelector('.line-total-text').textContent = '₹' + lineTotal.toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+  calcGrandTotal();
+}
+
+function calcGrandTotal() {
+  let grandTotal = 0;
+  document.querySelectorAll('#inwardItemsBody tr').forEach(row => {
+    const qty = parseFloat(row.querySelector('.qty-input').value) || 0;
+    const price = parseFloat(row.querySelector('.price-input').value) || 0;
+    const gstPct = parseFloat(row.querySelector('.gst-select').value) || 0;
+    grandTotal += (qty * price) * (1 + gstPct / 100);
+  });
+  document.getElementById('inwardGrandTotal').textContent = '₹' + grandTotal.toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+}
+
+function removeRow(rowId) {
+  const row = document.getElementById(`row_${rowId}`);
+  if (row) {
+    row.remove();
+    calcGrandTotal();
+  }
+}
+
+function escapeHtml(str) {
+  const d = document.createElement('div');
+  d.textContent = str;
+  return d.innerHTML;
+}
+
+// Initialise with 1 empty row on load
+document.addEventListener('DOMContentLoaded', () => {
+  addInwardItemRow();
+});
+</script>
+
+<?php include dirname(dirname(__DIR__)) . '/includes/footer.php'; ?>

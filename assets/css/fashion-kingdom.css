@@ -1,0 +1,342 @@
+/* =====================================================
+   Fashion Kingdom: Dedicated Modular Stylesheet
+   Clean, simple, non-cluttered styles for boutique staff
+   ===================================================== */
+
+/* ── 1. Action Cards (Home "What do you want to do today?") ── */
+.fk-home-hero {
+  background: linear-gradient(135deg, #1e293b 0%, #0f172a 100%);
+  color: #ffffff;
+  padding: 24px 28px;
+  border-radius: 12px;
+  margin-bottom: 24px;
+  box-shadow: 0 4px 14px rgba(0, 0, 0, 0.08);
+}
+.fk-home-hero h2 {
+  font-size: 1.45rem;
+  font-weight: 700;
+  margin-bottom: 6px;
+  color: #f8fafc;
+}
+.fk-home-hero p {
+  color: #94a3b8;
+  font-size: 0.92rem;
+  margin: 0;
+}
+
+/* 3 Core Numbers on Home */
+.fk-kpi-triple {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(220px, 1fr));
+  gap: 16px;
+  margin-bottom: 24px;
+}
+.fk-kpi-card {
+  background: #ffffff;
+  border-radius: 12px;
+  padding: 18px 20px;
+  border: 1px solid #e2e8f0;
+  display: flex;
+  align-items: center;
+  gap: 16px;
+  box-shadow: 0 2px 6px rgba(0, 0, 0, 0.03);
+  transition: transform 0.15s ease, box-shadow 0.15s ease;
+  text-decoration: none;
+  color: inherit;
+}
+.fk-kpi-card:hover {
+  transform: translateY(-2px);
+  box-shadow: 0 6px 16px rgba(0, 0, 0, 0.06);
+}
+.fk-kpi-icon {
+  width: 48px;
+  height: 48px;
+  border-radius: 10px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 1.35rem;
+  flex-shrink: 0;
+}
+.fk-kpi-val {
+  font-size: 1.4rem;
+  font-weight: 800;
+  line-height: 1.2;
+  color: #0f172a;
+}
+.fk-kpi-label {
+  font-size: 0.82rem;
+  color: #64748b;
+  font-weight: 600;
+  margin-top: 2px;
+}
+
+/* 6 Big Action Buttons on Home */
+.fk-actions-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(240px, 1fr));
+  gap: 16px;
+  margin-bottom: 24px;
+}
+.fk-action-btn {
+  background: #ffffff;
+  border: 1.5px solid #e2e8f0;
+  border-radius: 12px;
+  padding: 22px 20px;
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  text-decoration: none;
+  color: #1e293b;
+  transition: all 0.2s ease;
+  min-height: 110px;
+  box-shadow: 0 2px 6px rgba(0, 0, 0, 0.02);
+}
+.fk-action-btn:hover {
+  border-color: #3b82f6;
+  transform: translateY(-3px);
+  box-shadow: 0 8px 20px rgba(59, 130, 246, 0.12);
+  color: #1e293b;
+}
+.fk-action-btn .fk-action-icon {
+  width: 44px;
+  height: 44px;
+  border-radius: 10px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 1.25rem;
+  margin-bottom: 12px;
+}
+.fk-action-btn .fk-action-title {
+  font-size: 1.05rem;
+  font-weight: 700;
+  color: #0f172a;
+}
+.fk-action-btn .fk-action-desc {
+  font-size: 0.82rem;
+  color: #64748b;
+  margin-top: 4px;
+  line-height: 1.35;
+}
+
+/* ── 2. Add Material: Material Type Selector Grid ── */
+.fk-type-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(140px, 1fr));
+  gap: 14px;
+  margin-bottom: 22px;
+}
+.fk-type-card {
+  background: #ffffff;
+  border: 2px solid #e2e8f0;
+  border-radius: 10px;
+  padding: 16px 12px;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  cursor: pointer;
+  text-align: center;
+  transition: all 0.18s ease;
+  min-height: 100px;
+}
+.fk-type-card:hover {
+  border-color: #93c5fd;
+  background: #f8fafc;
+}
+.fk-type-card.active {
+  border-color: #2563eb;
+  background: #eff6ff;
+  color: #1d4ed8;
+  font-weight: 700;
+  box-shadow: 0 0 0 2px rgba(37, 99, 235, 0.2);
+}
+.fk-type-card i {
+  font-size: 1.6rem;
+  margin-bottom: 8px;
+}
+
+/* ── 3. Step Wizard for Add Stock ── */
+.fk-wizard-steps {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  margin-bottom: 24px;
+  padding: 12px 18px;
+  background: #f8fafc;
+  border: 1px solid #e2e8f0;
+  border-radius: 10px;
+}
+.fk-step-item {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 0.88rem;
+  font-weight: 600;
+  color: #94a3b8;
+}
+.fk-step-item.active {
+  color: #2563eb;
+}
+.fk-step-item.done {
+  color: #10b981;
+}
+.fk-step-badge {
+  width: 26px;
+  height: 26px;
+  border-radius: 50%;
+  background: #e2e8f0;
+  color: #475569;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 0.78rem;
+  font-weight: 700;
+}
+.fk-step-item.active .fk-step-badge {
+  background: #2563eb;
+  color: #ffffff;
+}
+.fk-step-item.done .fk-step-badge {
+  background: #10b981;
+  color: #ffffff;
+}
+
+/* ── 4. Swatch Picker for Estimator & Production ── */
+.swatch-grid-container {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(90px, 1fr));
+  gap: 8px;
+  max-height: 270px;
+  overflow-y: auto;
+  overflow-x: hidden;
+  padding: 6px;
+  border: 1px solid #e2e8f0;
+  border-radius: 8px;
+  background: #ffffff;
+}
+.swatch-card {
+  position: relative;
+  background: #ffffff;
+  border: 1.5px solid #cbd5e1;
+  border-radius: 8px;
+  padding: 8px 6px;
+  cursor: pointer;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  text-align: center;
+  transition: all 0.15s ease;
+  min-height: 84px;
+  user-select: none;
+}
+.swatch-card:hover {
+  border-color: #3b82f6;
+  background: #f8fafc;
+  transform: translateY(-1px);
+}
+.swatch-card.selected {
+  border-color: #2563eb;
+  background: #eff6ff;
+  box-shadow: 0 0 0 2px rgba(37, 99, 235, 0.25);
+}
+.swatch-check {
+  display: none;
+  position: absolute;
+  top: 4px;
+  right: 4px;
+  width: 16px;
+  height: 16px;
+  background: #2563eb;
+  color: #ffffff;
+  border-radius: 50%;
+  font-size: 9px;
+  align-items: center;
+  justify-content: center;
+}
+.swatch-card.selected .swatch-check {
+  display: flex;
+}
+.swatch-name {
+  font-size: 0.76rem;
+  font-weight: 600;
+  color: #1e293b;
+  margin-top: 5px;
+  line-height: 1.2;
+  word-break: break-word;
+}
+.swatch-stock {
+  font-size: 0.70rem;
+  color: #059669;
+  font-weight: 700;
+  margin-top: 3px;
+}
+
+/* Global Fixed Tooltip */
+#swatchGlobalTooltip {
+  position: fixed;
+  z-index: 99999;
+  display: none;
+  width: 250px;
+  background: #0f172a;
+  color: #f8fafc;
+  padding: 12px 14px;
+  border-radius: 8px;
+  font-size: 0.8rem;
+  box-shadow: 0 10px 25px rgba(0, 0, 0, 0.25);
+  pointer-events: none;
+}
+#swatchGlobalTooltip .tt-title {
+  font-weight: 700;
+  font-size: 0.86rem;
+  color: #ffffff;
+  margin-bottom: 4px;
+}
+#swatchGlobalTooltip .tt-badge {
+  display: inline-block;
+  padding: 2px 6px;
+  border-radius: 4px;
+  font-size: 0.72rem;
+  font-weight: 700;
+  background: #10b981;
+  color: #ffffff;
+  margin-bottom: 6px;
+}
+#swatchGlobalTooltip .tt-detail {
+  font-size: 0.74rem;
+  color: #94a3b8;
+  line-height: 1.35;
+}
+
+/* ── 5. Responsive & Touch Targets ── */
+.btn-touch {
+  min-height: 44px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  padding: 10px 20px;
+  font-size: 0.92rem;
+  border-radius: 8px;
+  cursor: pointer;
+  font-weight: 600;
+}
+.table-responsive-fk {
+  width: 100%;
+  overflow-x: auto;
+  -webkit-overflow-scrolling: touch;
+}
+@media (max-width: 768px) {
+  .fk-kpi-triple {
+    grid-template-columns: 1fr;
+  }
+  .fk-actions-grid {
+    grid-template-columns: 1fr;
+  }
+  .fk-wizard-steps {
+    flex-direction: column;
+    align-items: flex-start;
+    gap: 8px;
+  }
+}

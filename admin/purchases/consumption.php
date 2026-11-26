@@ -8,45 +8,8 @@ require_once dirname(dirname(__DIR__)) . '/includes/auth.php';
 require_once dirname(dirname(__DIR__)) . '/includes/functions.php';
 requireAdmin();
 
-// Ensure required tables exist
-function ensureConsumptionTables() {
-    try {
-        db()->execute("
-            CREATE TABLE IF NOT EXISTS `material_consumptions` (
-              `id`                  INT AUTO_INCREMENT PRIMARY KEY,
-              `consumption_no`      VARCHAR(50)  UNIQUE NOT NULL,
-              `production_date`     DATE         NOT NULL,
-              `garment_type`        VARCHAR(100) NOT NULL,
-              `units_produced`      INT          NOT NULL DEFAULT 0,
-              `finished_product_id` INT          DEFAULT NULL,
-              `finished_variant_id` INT          DEFAULT NULL,
-              `tailor_name`         VARCHAR(100) DEFAULT NULL,
-              `total_fabric_meters` DECIMAL(10,2) NOT NULL DEFAULT 0.00,
-              `notes`               TEXT,
-              `created_by`          INT          DEFAULT NULL,
-              `created_at`          TIMESTAMP    DEFAULT CURRENT_TIMESTAMP,
-              INDEX (`production_date`),
-              INDEX (`garment_type`)
-            ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
-        ");
-        db()->execute("
-            CREATE TABLE IF NOT EXISTS `material_consumption_items` (
-              `id`             INT AUTO_INCREMENT PRIMARY KEY,
-              `consumption_id` INT          NOT NULL,
-              `variant_id`     INT          NOT NULL,
-              `material_role`  VARCHAR(50)  DEFAULT 'fabric',
-              `qty_used`       DECIMAL(10,2) NOT NULL DEFAULT 0.00,
-              `unit`           VARCHAR(20)  DEFAULT 'meters',
-              `notes`          VARCHAR(255) DEFAULT NULL,
-              FOREIGN KEY (`consumption_id`) REFERENCES `material_consumptions`(`id`) ON DELETE CASCADE,
-              INDEX (`variant_id`)
-            ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
-        ");
-    } catch (Exception $e) {
-        // Table may already exist
-    }
-}
-ensureConsumptionTables();
+// Consumption tables are defined in database/mini_erp.sql and database/migrations/migration_fashion_kingdom.sql
+
 
 function generateConsumptionNo(): string {
     $prefix = 'PRD-' . date('Ym') . '-';
@@ -282,6 +245,7 @@ $rawMaterials = db()->fetchAll(
 $estimatorAvailableMaterials = db()->fetchAll("
     SELECT pv.id, pv.sku, pv.size, pv.current_stock,
            p.id AS product_id, p.name AS product_name, p.brand AS material_type,
+           p.image, p.description,
            COALESCE(c.name, 'Trims & Accessories') AS category_name
     FROM product_variants pv
     JOIN products p ON pv.product_id = p.id
@@ -289,6 +253,13 @@ $estimatorAvailableMaterials = db()->fetchAll("
     WHERE pv.status = 'active' AND p.status = 'active' AND p.item_type = 'material'
     ORDER BY pv.current_stock DESC, p.name ASC
 ");
+
+foreach ($estimatorAvailableMaterials as &$mat) {
+    $mat['image_url'] = (!empty($mat['image']) && file_exists(UPLOAD_PATH . 'products/' . $mat['image']))
+        ? APP_URL . '/uploads/products/' . $mat['image']
+        : '';
+}
+unset($mat);
 
 // Separate fabrics vs trims for easy selection
 $fabrics = [];
@@ -375,6 +346,231 @@ include dirname(dirname(__DIR__)) . '/includes/header.php';
   font-size: 0.78rem;
   font-weight: 600;
 }
+
+/* Split 2-Column Responsive Workspace for Estimator */
+.estimator-split-grid {
+  display: grid;
+  grid-template-columns: 1.12fr 0.88fr;
+  gap: 18px;
+  align-items: start;
+}
+@media (max-width: 991px) {
+  .estimator-split-grid {
+    grid-template-columns: 1fr !important;
+  }
+  .estimator-sticky-cockpit {
+    position: static !important;
+    top: auto !important;
+  }
+}
+.estimator-sticky-cockpit {
+  position: sticky;
+  top: 15px;
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  z-index: 10;
+}
+
+/* Visual Swatch Tile */
+.swatch-tile {
+  border: 1px solid #e2e8f0;
+  border-radius: 8px;
+  background: #ffffff;
+  padding: 6px 4px;
+  text-align: center;
+  cursor: pointer;
+  transition: all 0.18s ease;
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: space-between;
+  min-height: 94px;
+  box-shadow: 0 1px 2px rgba(0,0,0,0.03);
+  user-select: none;
+}
+.swatch-tile:hover {
+  border-color: #3b82f6;
+  transform: translateY(-2px);
+  box-shadow: 0 4px 12px rgba(37,99,235,0.14);
+}
+.swatch-tile.is-selected {
+  border: 2px solid #2563eb !important;
+  background: #eff6ff !important;
+  box-shadow: 0 0 0 2px rgba(37,99,235,0.18) !important;
+}
+.swatch-check-badge {
+  position: absolute;
+  top: -5px;
+  right: -5px;
+  width: 18px;
+  height: 18px;
+  border-radius: 50%;
+  background: #2563eb;
+  color: #ffffff;
+  font-size: 0.65rem;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  box-shadow: 0 2px 4px rgba(0,0,0,0.25);
+  z-index: 5;
+}
+.swatch-thumb-wrap {
+  width: 38px;
+  height: 38px;
+  border-radius: 6px;
+  overflow: hidden;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  background: #f8fafc;
+  border: 1px solid #e2e8f0;
+  margin-bottom: 4px;
+  flex-shrink: 0;
+}
+.swatch-thumb-wrap img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+.swatch-name {
+  font-size: 0.72rem;
+  font-weight: 700;
+  color: #1e293b;
+  line-height: 1.15;
+  max-height: 2.3em;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  display: -webkit-box;
+  -webkit-line-clamp: 2;
+  -webkit-box-orient: vertical;
+  width: 100%;
+  margin-bottom: 3px;
+  word-break: break-word;
+}
+.swatch-stock-badge {
+  font-size: 0.67rem;
+  font-weight: 700;
+  padding: 1px 5px;
+  border-radius: 10px;
+  white-space: nowrap;
+  max-width: 100%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.swatch-stock-badge.in-stock {
+  background: #dcfce7;
+  color: #15803d;
+  border: 1px solid #bbf7d0;
+}
+.swatch-stock-badge.out-of-stock {
+  background: #f1f5f9;
+  color: #64748b;
+  border: 1px solid #e2e8f0;
+}
+
+/* Swatch Grid: No Horizontal Scrollbar & Sleek Vertical Bar */
+#swatchGridList {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(86px, 1fr));
+  gap: 7px;
+  max-height: 255px;
+  overflow-y: auto;
+  overflow-x: hidden !important;
+  padding: 4px 2px;
+  scrollbar-width: thin;
+  scrollbar-color: #cbd5e1 transparent;
+}
+#swatchGridList::-webkit-scrollbar {
+  width: 5px;
+  height: 0px;
+}
+#swatchGridList::-webkit-scrollbar-track {
+  background: transparent;
+}
+#swatchGridList::-webkit-scrollbar-thumb {
+  background: #cbd5e1;
+  border-radius: 4px;
+}
+#swatchGridList::-webkit-scrollbar-thumb:hover {
+  background: #94a3b8;
+}
+
+/* Selected Materials Tray Scrollable List */
+#estimatorSelectedMaterialsList {
+  max-height: 235px;
+  overflow-y: auto;
+  overflow-x: hidden !important;
+  padding-right: 2px;
+  scrollbar-width: thin;
+  scrollbar-color: #cbd5e1 transparent;
+}
+#estimatorSelectedMaterialsList::-webkit-scrollbar {
+  width: 5px;
+  height: 0px;
+}
+#estimatorSelectedMaterialsList::-webkit-scrollbar-track {
+  background: transparent;
+}
+#estimatorSelectedMaterialsList::-webkit-scrollbar-thumb {
+  background: #cbd5e1;
+  border-radius: 4px;
+}
+#estimatorSelectedMaterialsList::-webkit-scrollbar-thumb:hover {
+  background: #94a3b8;
+}
+
+/* Floating Global Swatch Tooltip (Fixed to Viewport, Unclipped) */
+.swatch-global-tooltip {
+  position: fixed;
+  z-index: 999999;
+  width: 240px;
+  background: #0f172a;
+  color: #ffffff;
+  border-radius: 8px;
+  padding: 12px 14px;
+  box-shadow: 0 14px 35px -4px rgba(0,0,0,0.45), 0 4px 12px rgba(0,0,0,0.25);
+  pointer-events: none;
+  font-size: 0.78rem;
+  line-height: 1.35;
+  border: 1px solid #334155;
+  transition: opacity 0.12s ease;
+}
+.swatch-global-tooltip-arrow {
+  position: absolute;
+  width: 10px;
+  height: 10px;
+  background: #0f172a;
+  transform: rotate(45deg);
+}
+
+/* Category Filter Pills */
+.swatch-filter-btn {
+  font-size: 0.74rem;
+  font-weight: 600;
+  padding: 3px 10px;
+  border-radius: 12px;
+  border: 1px solid #cbd5e1;
+  background: #ffffff;
+  color: #475569;
+  transition: all 0.15s;
+}
+.swatch-filter-btn:hover {
+  background: #f1f5f9;
+  color: #0f172a;
+}
+.swatch-filter-btn.active {
+  background: #2563eb !important;
+  border-color: #2563eb !important;
+  color: #ffffff !important;
+}
+
+/* Selected Tray Row Hover */
+.selected-tray-row:hover {
+  background: #f8fafc !important;
+  border-color: #cbd5e1 !important;
+}
 </style>
 
 <div class="page-header">
@@ -432,189 +628,209 @@ include dirname(dirname(__DIR__)) . '/includes/header.php';
     <span class="card-title" style="color:#1e40af;font-weight:700">
       <i class="fas fa-calculator text-primary" style="margin-right:8px"></i>Rough Production Yield Estimator
     </span>
-    <span class="badge" style="background:#dbeafe;color:#1e40af;font-size:0.75rem">
-      <i class="fas fa-magic"></i> Live Estimator
-    </span>
+    <div style="display:flex;align-items:center;gap:10px">
+      <span class="badge" style="background:#dbeafe;color:#1e40af;font-size:0.75rem">
+        <i class="fas fa-magic"></i> Live Interactive Estimator
+      </span>
+    </div>
   </div>
-  <div class="card-body" style="padding:20px">
-    <!-- Add Material Section (Fabric / Cloth, Buttons, Zippers, Canvas, Hooks) -->
-    <div style="background:#f8fafc;padding:14px 16px;border-radius:10px;border:1px solid #cbd5e1;margin-bottom:16px">
-      <div style="font-size:0.78rem;color:#334155;text-transform:uppercase;font-weight:700;margin-bottom:8px;display:flex;align-items:center;gap:6px">
-        <i class="fas fa-layer-group text-primary"></i> Add Material (Fabric / Cloth, Buttons, Zippers, Canvas, Hooks):
-      </div>
-      <div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap">
-        <div style="flex:1;min-width:240px">
-          <select id="estimatorAddMaterialSelect" class="form-select form-select-sm" style="background:#fff;font-size:0.86rem;height:38px">
-            <option value="">-- Choose available material to include (Fabric, Buttons, Zip, Hook, Canvas...) --</option>
-            <option value="manual_fabric" data-name="Manual Cloth / Fabric (Custom Meters)" data-sku="MANUAL-FABRIC" data-stock="10000" data-unit="meters">✂️ Manual Cloth / Fabric (Enter Custom Meters)</option>
-            <?php foreach ($estimatorAvailableMaterials as $matItem): ?>
-              <option value="<?= $matItem['id'] ?>" 
-                      data-name="<?= e(addslashes($matItem['product_name'])) ?>" 
-                      data-sku="<?= e($matItem['sku']) ?>"
-                      data-stock="<?= (float)$matItem['current_stock'] ?>" 
-                      data-unit="<?= e($matItem['size']) ?>">
-                <?= e($matItem['product_name']) ?> (<?= e($matItem['size']) ?>) &bull; Available: <?= (float)$matItem['current_stock'] ?>
-              </option>
-            <?php endforeach; ?>
-          </select>
+  <div class="card-body" style="padding:18px 20px">
+    
+    <!-- Split 2-Column Responsive Workspace -->
+    <div class="estimator-split-grid">
+
+      <!-- ======================================================= -->
+      <!-- LEFT COLUMN: Material Visual Picker & Selected Tray     -->
+      <!-- ======================================================= -->
+      <div class="estimator-left-col">
+        
+        <!-- 1. Visual Swatch Box Palette -->
+        <div style="background:#ffffff;border:1px solid #cbd5e1;border-radius:10px;padding:14px;box-shadow:0 1px 3px rgba(0,0,0,0.04);margin-bottom:14px">
+          <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:10px;flex-wrap:wrap;gap:8px">
+            <div style="font-size:0.8rem;color:#1e40af;text-transform:uppercase;font-weight:700;display:flex;align-items:center;gap:6px">
+              <i class="fas fa-th-large text-primary"></i> 1. Pick Materials from Stock (Click to Add):
+            </div>
+            <div style="position:relative">
+              <i class="fas fa-search" style="position:absolute;left:8px;top:9px;font-size:0.75rem;color:#94a3b8"></i>
+              <input type="text" id="swatchSearchInput" class="form-control form-control-sm" placeholder="Search materials..." oninput="filterSwatchPalette()" style="font-size:0.78rem;padding-left:24px;height:30px;width:145px;border-radius:6px">
+            </div>
+          </div>
+
+          <!-- Category Filter Pills -->
+          <div id="swatchFilterTabs" style="display:flex;gap:5px;flex-wrap:wrap;margin-bottom:10px">
+            <button type="button" class="btn btn-xs swatch-filter-btn active" data-filter="all" onclick="filterSwatchCategory('all', this)">All</button>
+            <button type="button" class="btn btn-xs swatch-filter-btn" data-filter="fabric" onclick="filterSwatchCategory('fabric', this)">🧵 Fabrics</button>
+            <button type="button" class="btn btn-xs swatch-filter-btn" data-filter="button" onclick="filterSwatchCategory('button', this)">🔘 Buttons</button>
+            <button type="button" class="btn btn-xs swatch-filter-btn" data-filter="canvas" onclick="filterSwatchCategory('canvas', this)">📐 Canvas</button>
+            <button type="button" class="btn btn-xs swatch-filter-btn" data-filter="zip_hook" onclick="filterSwatchCategory('zip_hook', this)">🤐 Zips &amp; Hooks</button>
+          </div>
+
+          <!-- Swatch Grid (Visual Boxes) -->
+          <div id="swatchGridList" onscroll="hideSwatchTooltip()" onmouseleave="hideSwatchTooltip()">
+            <!-- Dynamically populated via renderSwatchPalette() -->
+          </div>
         </div>
-        <button type="button" class="btn btn-sm btn-primary" onclick="addMaterialToEstimator()" style="white-space:nowrap;font-size:0.84rem;font-weight:600;padding:8px 18px;height:38px;display:flex;align-items:center;gap:6px">
-          <i class="fas fa-plus"></i> Add Material
+
+        <!-- 2. Selected Materials Tray (Compact scrollable container) -->
+        <div style="background:#ffffff;border:1px solid #cbd5e1;border-radius:10px;padding:14px;box-shadow:0 1px 3px rgba(0,0,0,0.04)">
+          <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:8px">
+            <div style="font-size:0.78rem;color:#334155;text-transform:uppercase;font-weight:700;display:flex;align-items:center;gap:6px">
+              <i class="fas fa-layer-group text-primary"></i> Selected Materials for this Run:
+              <span id="selectedCountBadge" class="badge" style="background:#2563eb;color:#fff;font-size:0.7rem;padding:2px 7px;border-radius:10px">0</span>
+            </div>
+            <button type="button" id="clearAllMaterialsBtn" class="btn btn-xs btn-link text-danger" onclick="clearAllEstimatorMaterials()" style="font-size:0.74rem;display:none;text-decoration:none;padding:0">
+              <i class="fas fa-trash-alt"></i> Clear All
+            </button>
+          </div>
+
+          <!-- Scrollable Selected Materials Container -->
+          <div id="estimatorSelectedMaterialsList">
+            <!-- Dynamically populated via renderSelectedMaterialsCards() -->
+          </div>
+
+          <div style="font-size:0.77rem;color:#64748b;margin-top:10px;display:flex;align-items:center;gap:5px">
+            <i class="fas fa-info-circle text-primary"></i> Main cloth roll cuts garment body &amp; panels. Trims calculate from entered units.
+          </div>
+        </div>
+
+      </div>
+
+      <!-- ======================================================= -->
+      <!-- RIGHT COLUMN: Sticky Live Production Yield Cockpit      -->
+      <!-- ======================================================= -->
+      <div class="estimator-right-col estimator-sticky-cockpit">
+
+        <!-- 1. Garment & Tailoring Rate Selector -->
+        <div style="background:#ffffff;border:1px solid #cbd5e1;border-radius:10px;padding:14px;box-shadow:0 1px 3px rgba(0,0,0,0.04)">
+          <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:8px">
+            <span style="font-size:0.78rem;font-weight:700;color:#1e40af;text-transform:uppercase">
+              <i class="fas fa-sliders-h text-primary" style="margin-right:4px"></i> 2. Target Garment Yield:
+            </span>
+            <span style="font-size:0.72rem;color:#64748b">Size &amp; Tailoring rate</span>
+          </div>
+
+          <div style="display:grid;grid-template-columns:1.2fr 1fr;gap:8px;margin-bottom:8px">
+            <div>
+              <label style="font-size:0.72rem;font-weight:700;color:#475569;display:block;margin-bottom:2px">Garment to Produce:</label>
+              <select id="estimatorGarmentSelect" class="form-select form-select-sm" style="height:34px;font-size:0.84rem;font-weight:600" onchange="onGarmentOrSizeChange()">
+                <option value="full_shirt" data-label="Full Sleeve Shirt">👔 Full Sleeve Shirt</option>
+                <option value="half_shirt" data-label="Half Sleeve Shirt">👕 Half Sleeve Shirt</option>
+                <option value="trouser" data-label="Trousers / Pants">👖 Trousers / Pants</option>
+                <option value="apron" data-label="Doctor Apron / Coat">🥼 Doctor Apron / Coat</option>
+                <option value="tshirt" data-label="T-Shirt / Polo">👕 T-Shirt / Polo</option>
+                <option value="custom" data-label="Custom Garment">✂️ Custom / Other Garment</option>
+              </select>
+            </div>
+            <div>
+              <label style="font-size:0.72rem;font-weight:700;color:#475569;display:block;margin-bottom:2px">Uniform Size:</label>
+              <select id="estimatorGarmentSize" class="form-select form-select-sm" style="height:34px;font-size:0.84rem;font-weight:600" onchange="onGarmentOrSizeChange()">
+                <option value="40">Size 40 (M) — Standard</option>
+                <option value="38">Size 38 (S) — Compact</option>
+                <option value="42">Size 42 (L) — Large</option>
+                <option value="44">Size 44 (XL) — Extra Large</option>
+                <option value="46">Size 46 (XXL) — 2XL</option>
+                <option value="36">Size 36 (XS) — Small</option>
+                <option value="free">Free Size / Standard</option>
+                <option value="custom">Custom Size / Manual Meter</option>
+              </select>
+            </div>
+          </div>
+
+          <div style="display:grid;grid-template-columns:1fr 1fr auto;gap:8px;align-items:end">
+            <div>
+              <label style="font-size:0.72rem;font-weight:700;color:#475569;display:block;margin-bottom:2px">Cloth per Pc:</label>
+              <div style="display:flex;align-items:center;gap:3px">
+                <input type="number" id="estimatorManualMeter" class="form-control form-control-sm text-center" step="0.05" min="0.1" value="1.70" placeholder="Meter" style="height:34px;font-size:0.9rem;font-weight:700" oninput="onManualMeterInput()">
+                <span style="font-size:0.78rem;color:#64748b;font-weight:600">m</span>
+              </div>
+            </div>
+            <div id="estimatorTrimBox">
+              <label id="estimatorTrimLabel" style="font-size:0.72rem;font-weight:700;color:#475569;display:block;margin-bottom:2px">Buttons per Pc:</label>
+              <div style="display:flex;align-items:center;gap:3px">
+                <input type="number" id="estimatorManualButtons" class="form-control form-control-sm text-center" min="0" max="100" step="1" value="11" placeholder="Qty" style="height:34px;font-size:0.9rem;font-weight:700" oninput="onManualButtonsInput()">
+                <span id="estimatorTrimUnit" style="font-size:0.78rem;color:#64748b;font-weight:600">btns</span>
+              </div>
+            </div>
+            <div style="display:flex;gap:4px">
+              <button type="button" class="btn btn-sm btn-primary" onclick="applyCustomMeter()" style="height:34px;padding:0 12px;font-weight:700;font-size:0.8rem;white-space:nowrap">
+                <i class="fas fa-calculator"></i> Calculate
+              </button>
+              <button type="button" class="btn btn-sm btn-light" onclick="clearCustomMeter()" title="Reset rate" style="height:34px;padding:0 8px;font-size:0.8rem">
+                <i class="fas fa-undo"></i>
+              </button>
+            </div>
+          </div>
+        </div>
+
+        <!-- 2. The 4 Garment Yield Cards (2x2 Grid) -->
+        <div style="display:grid;grid-template-columns:1fr 1fr;gap:10px" id="estimatorCardsGrid">
+          <!-- Card 1: Full Sleeve Shirt -->
+          <div class="yield-card" id="cardFullShirt" onclick="selectEstimatorCard('full_shirt')" title="Click to select Full Sleeve Shirt" style="background:#ffffff;border:1px solid #e2e8f0;border-radius:8px;padding:10px 12px;transition:all 0.2s;cursor:pointer">
+            <div style="display:flex;justify-content:space-between;align-items:center">
+              <div style="font-weight:700;color:#1e293b;font-size:0.84rem"><i class="fas fa-tshirt text-primary"></i> Full Sleeve Shirts</div>
+              <span class="custom-badge" id="badgeFullShirt" style="display:none;font-size:0.65rem;background:#2563eb;color:#fff;padding:1px 6px;border-radius:10px;font-weight:600">Active</span>
+            </div>
+            <div style="font-size:0.7rem;color:#64748b;margin-top:2px" id="specFullShirt">1.7m/shirt + 11 btns</div>
+            <div style="font-size:1.35rem;font-weight:800;color:#10b981;margin-top:3px" id="yieldFullShirt">~0 pcs</div>
+            <div style="font-size:0.72rem;color:#d97706;font-weight:600" id="yieldFullShirtButtons"><i class="fas fa-circle"></i> ~0 buttons needed</div>
+            <div id="stockCheckFullShirt" style="font-size:0.7rem;margin-top:3px;display:none"></div>
+          </div>
+
+          <!-- Card 2: Half Sleeve Shirt -->
+          <div class="yield-card" id="cardHalfShirt" onclick="selectEstimatorCard('half_shirt')" title="Click to select Half Sleeve Shirt" style="background:#ffffff;border:1px solid #e2e8f0;border-radius:8px;padding:10px 12px;transition:all 0.2s;cursor:pointer">
+            <div style="display:flex;justify-content:space-between;align-items:center">
+              <div style="font-weight:700;color:#1e293b;font-size:0.84rem"><i class="fas fa-tshirt" style="color:#0284c7"></i> Half Sleeve Shirts</div>
+              <span class="custom-badge" id="badgeHalfShirt" style="display:none;font-size:0.65rem;background:#0284c7;color:#fff;padding:1px 6px;border-radius:10px;font-weight:600">Active</span>
+            </div>
+            <div style="font-size:0.7rem;color:#64748b;margin-top:2px" id="specHalfShirt">1.4m/shirt + 8 btns</div>
+            <div style="font-size:1.35rem;font-weight:800;color:#0284c7;margin-top:3px" id="yieldHalfShirt">~0 pcs</div>
+            <div style="font-size:0.72rem;color:#d97706;font-weight:600" id="yieldHalfShirtButtons"><i class="fas fa-circle"></i> ~0 buttons needed</div>
+            <div id="stockCheckHalfShirt" style="font-size:0.7rem;margin-top:3px;display:none"></div>
+          </div>
+
+          <!-- Card 3: Trouser / Pant -->
+          <div class="yield-card" id="cardTrouser" onclick="selectEstimatorCard('trouser')" title="Click to select Trousers / Pants" style="background:#ffffff;border:1px solid #e2e8f0;border-radius:8px;padding:10px 12px;transition:all 0.2s;cursor:pointer">
+            <div style="display:flex;justify-content:space-between;align-items:center">
+              <div style="font-weight:700;color:#1e293b;font-size:0.84rem"><i class="fas fa-columns" style="color:#8b5cf6"></i> Trousers / Pants</div>
+              <span class="custom-badge" id="badgeTrouser" style="display:none;font-size:0.65rem;background:#8b5cf6;color:#fff;padding:1px 6px;border-radius:10px;font-weight:600">Active</span>
+            </div>
+            <div style="font-size:0.7rem;color:#64748b;margin-top:2px" id="specTrouser">1.25m/pant + 1 zip + 1 hook</div>
+            <div style="font-size:1.35rem;font-weight:800;color:#8b5cf6;margin-top:3px" id="yieldTrouser">~0 pcs</div>
+            <div style="font-size:0.72rem;color:#64748b;font-weight:600" id="yieldTrouserTrims"><i class="fas fa-check"></i> 0 zips &amp; hooks needed</div>
+            <div id="stockCheckTrouser" style="font-size:0.7rem;margin-top:3px;display:none"></div>
+          </div>
+
+          <!-- Card 4: Aprons / Doctor Coat -->
+          <div class="yield-card" id="cardApron" onclick="selectEstimatorCard('apron')" title="Click to select Doctor Aprons / Coats" style="background:#ffffff;border:1px solid #e2e8f0;border-radius:8px;padding:10px 12px;transition:all 0.2s;cursor:pointer">
+            <div style="display:flex;justify-content:space-between;align-items:center">
+              <div style="font-weight:700;color:#1e293b;font-size:0.84rem"><i class="fas fa-user-md" style="color:#0d9488"></i> Doctor Aprons</div>
+              <span class="custom-badge" id="badgeApron" style="display:none;font-size:0.65rem;background:#0d9488;color:#fff;padding:1px 6px;border-radius:10px;font-weight:600">Active</span>
+            </div>
+            <div style="font-size:0.7rem;color:#64748b;margin-top:2px" id="specApron">2.0m/apron + 5 btns</div>
+            <div style="font-size:1.35rem;font-weight:800;color:#0d9488;margin-top:3px" id="yieldApron">~0 pcs</div>
+            <div style="font-size:0.72rem;color:#d97706;font-weight:600" id="yieldApronButtons"><i class="fas fa-circle"></i> ~0 buttons needed</div>
+            <div id="stockCheckApron" style="font-size:0.7rem;margin-top:3px;display:none"></div>
+          </div>
+        </div>
+
+        <!-- 3. Dynamic Applied Custom Result Banner & Breakdown -->
+        <div id="appliedCustomResult" style="display:none"></div>
+
+        <!-- 4. Apply to Batch Form Button -->
+        <button type="button" class="btn btn-primary" onclick="applyEstimatorToBatchForm()" style="font-weight:700;padding:10px 18px;font-size:0.88rem;box-shadow:0 2px 5px rgba(37,99,235,0.25);width:100%;display:flex;align-items:center;justify-content:center;gap:8px">
+          <i class="fas fa-arrow-down"></i> Apply to Batch Order / Production Form Below &darr;
         </button>
+
       </div>
 
-      <!-- Quick Add Buttons for faster access -->
-      <div style="margin-top:10px;display:flex;align-items:center;gap:6px;flex-wrap:wrap">
-        <span style="font-size:0.75rem;color:#64748b;font-weight:600">Quick Add:</span>
-        <button type="button" class="btn btn-xs btn-outline-primary" onclick="quickAddTrim('fabric')" style="font-size:0.75rem;padding:3px 8px;font-weight:600">+ Fabric / Cloth Roll</button>
-        <button type="button" class="btn btn-xs btn-outline-primary" onclick="quickAddTrim('button')" style="font-size:0.75rem;padding:3px 8px;font-weight:600">+ Shirt Buttons</button>
-        <button type="button" class="btn btn-xs btn-outline-primary" onclick="quickAddTrim('collar')" style="font-size:0.75rem;padding:3px 8px;font-weight:600">+ Collar Canvas</button>
-        <button type="button" class="btn btn-xs btn-outline-primary" onclick="quickAddTrim('pant_btn')" style="font-size:0.75rem;padding:3px 8px;font-weight:600">+ Pant Buttons</button>
-        <button type="button" class="btn btn-xs btn-outline-primary" onclick="quickAddTrim('waist')" style="font-size:0.75rem;padding:3px 8px;font-weight:600">+ Pant Waist Canvas</button>
-        <button type="button" class="btn btn-xs btn-outline-primary" onclick="quickAddTrim('zip')" style="font-size:0.75rem;padding:3px 8px;font-weight:600">+ Pant Zippers</button>
-        <button type="button" class="btn btn-xs btn-outline-primary" onclick="quickAddTrim('hook')" style="font-size:0.75rem;padding:3px 8px;font-weight:600">+ Waist Hooks</button>
-      </div>
-
-      <!-- Cards Container for Added Materials -->
-      <div id="estimatorSelectedMaterialsList" style="margin-top:12px">
-        <!-- Rendered dynamically via renderSelectedMaterialsCards() -->
-      </div>
-    </div>
-
-    <div style="font-size:0.82rem;color:#64748b;margin-bottom:16px">
-      <i class="fas fa-info-circle text-primary"></i> Collar, cuffs, waistband &amp; pockets are cut from the main fabric roll. Trims and accessories are calculated from their entered units.
-    </div>
-
-    <!-- 3. Garment Selection with Size & Manual Meter Calculation Bar -->
-    <div style="background:#f8fafc;border:1px solid #cbd5e1;border-radius:8px;padding:14px 16px;margin-bottom:18px">
-      <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:10px">
-        <span style="font-size:0.78rem;font-weight:700;color:#334155;text-transform:uppercase">
-          <i class="fas fa-sliders-h text-primary" style="margin-right:4px"></i> Calculate Specific Garment Yield by Size:
-        </span>
-        <span style="font-size:0.75rem;color:#64748b">Select garment, size &amp; tailoring rate</span>
-      </div>
-
-      <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap">
-        <!-- Garment Dropdown -->
-        <div style="flex:1.2;min-width:180px">
-          <label style="font-size:0.74rem;font-weight:700;color:#475569;display:block;margin-bottom:3px">Garment to Produce:</label>
-          <select id="estimatorGarmentSelect" class="form-select form-select-sm" style="height:38px;font-size:0.86rem;font-weight:600" onchange="onGarmentOrSizeChange()">
-            <option value="full_shirt" data-label="Full Sleeve Shirt">👔 Full Sleeve Shirt</option>
-            <option value="half_shirt" data-label="Half Sleeve Shirt">👕 Half Sleeve Shirt</option>
-            <option value="tshirt" data-label="T-Shirt / Polo">👕 T-Shirt / Polo</option>
-            <option value="trouser" data-label="Trousers / Pants">👖 Trousers / Pants</option>
-            <option value="apron" data-label="Doctor Apron / Coat">🥼 Doctor Apron / Coat</option>
-            <option value="kurta" data-label="Kurta">🥻 Kurta</option>
-            <option value="custom" data-label="Custom Garment">✂️ Custom / Other Garment</option>
-          </select>
-        </div>
-
-        <!-- Garment Size Dropdown -->
-        <div style="flex:1;min-width:160px">
-          <label style="font-size:0.74rem;font-weight:700;color:#475569;display:block;margin-bottom:3px">Staff / Uniform Size:</label>
-          <select id="estimatorGarmentSize" class="form-select form-select-sm" style="height:38px;font-size:0.86rem;font-weight:600" onchange="onGarmentOrSizeChange()">
-            <option value="40">Size 40 (M) — Standard</option>
-            <option value="38">Size 38 (S) — Compact</option>
-            <option value="42">Size 42 (L) — Large</option>
-            <option value="44">Size 44 (XL) — Extra Large</option>
-            <option value="46">Size 46 (XXL) — 2XL</option>
-            <option value="36">Size 36 (XS) — Small</option>
-            <option value="free">Free Size / Standard</option>
-            <option value="custom">Custom Size / Manual Meter</option>
-          </select>
-        </div>
-
-        <!-- Cloth per Garment Input -->
-        <div style="width:120px">
-          <label style="font-size:0.74rem;font-weight:700;color:#475569;display:block;margin-bottom:3px">Cloth per Pc:</label>
-          <div style="display:flex;align-items:center;gap:4px">
-            <input type="number" id="estimatorManualMeter" class="form-control form-control-sm" step="0.05" min="0.1" value="1.70" placeholder="Meter" style="height:38px;font-size:0.95rem;font-weight:700;text-align:center" oninput="onManualMeterInput()">
-            <span style="font-size:0.82rem;color:#64748b;font-weight:600">m</span>
-          </div>
-        </div>
-
-        <!-- Buttons per Pc Input -->
-        <div style="width:120px" id="estimatorButtonsBox">
-          <label style="font-size:0.74rem;font-weight:700;color:#475569;display:block;margin-bottom:3px">Buttons per Pc:</label>
-          <div style="display:flex;align-items:center;gap:4px">
-            <input type="number" id="estimatorManualButtons" class="form-control form-control-sm" min="0" max="100" step="1" value="11" placeholder="Btns" style="height:38px;font-size:0.95rem;font-weight:700;text-align:center" oninput="onManualButtonsInput()">
-            <span style="font-size:0.82rem;color:#64748b;font-weight:600">btns</span>
-          </div>
-        </div>
-
-        <!-- Action buttons -->
-        <div style="display:flex;gap:6px;align-self:flex-end">
-          <button type="button" class="btn btn-sm btn-primary" onclick="applyCustomMeter()" style="height:38px;padding:0 18px;font-weight:700;font-size:0.84rem;display:flex;align-items:center;gap:6px">
-            <i class="fas fa-calculator"></i> Apply &amp; Calculate
-          </button>
-          <button type="button" class="btn btn-sm btn-light" onclick="clearCustomMeter()" style="height:38px;padding:0 14px;font-weight:600;font-size:0.84rem;display:flex;align-items:center;gap:4px">
-            <i class="fas fa-undo"></i> Clear
-          </button>
-        </div>
-      </div>
-
-      <!-- Dynamic Applied Custom Calculation Result Banner -->
-      <div id="appliedCustomResult" style="display:none;margin-top:14px"></div>
-    </div>
-
-    <!-- 4. Four Grid Cards -->
-    <div style="display:grid;grid-template-columns:repeat(auto-fit, minmax(240px, 1fr));gap:12px;margin-bottom:20px" id="estimatorCardsGrid">
-      <!-- 1. Full Sleeve Shirt -->
-      <div class="yield-card" id="cardFullShirt" onclick="selectEstimatorCard('full_shirt')" title="Click to select Full Sleeve Shirt" style="background:#f8fafc;border:1px solid #e2e8f0;border-radius:8px;padding:14px;transition:all 0.2s;cursor:pointer">
-        <div style="display:flex;justify-content:space-between;align-items:center">
-          <div style="font-weight:700;color:#1e293b;font-size:0.92rem"><i class="fas fa-tshirt text-primary"></i> Full Sleeve Shirts</div>
-          <span class="custom-badge" id="badgeFullShirt" style="display:none;font-size:0.7rem;background:#2563eb;color:#fff;padding:2px 8px;border-radius:10px;font-weight:600">Active</span>
-        </div>
-        <div style="font-size:0.75rem;color:#64748b;margin-top:2px" id="specFullShirt">1.7 meters / shirt + 11 buttons</div>
-        <div style="font-size:1.45rem;font-weight:800;color:#10b981;margin-top:6px" id="yieldFullShirt">~117 pcs</div>
-        <div style="font-size:0.78rem;color:#d97706;font-weight:600" id="yieldFullShirtButtons"><i class="fas fa-circle"></i> ~1,287 buttons needed</div>
-        <div id="stockCheckFullShirt" style="font-size:0.75rem;margin-top:4px;display:none"></div>
-      </div>
-
-      <!-- 2. Half Sleeve Shirt -->
-      <div class="yield-card" id="cardHalfShirt" onclick="selectEstimatorCard('half_shirt')" title="Click to select Half Sleeve Shirt" style="background:#f8fafc;border:1px solid #e2e8f0;border-radius:8px;padding:14px;transition:all 0.2s;cursor:pointer">
-        <div style="display:flex;justify-content:space-between;align-items:center">
-          <div style="font-weight:700;color:#1e293b;font-size:0.92rem"><i class="fas fa-tshirt" style="color:#0284c7"></i> Half Sleeve Shirts</div>
-          <span class="custom-badge" id="badgeHalfShirt" style="display:none;font-size:0.7rem;background:#0284c7;color:#fff;padding:2px 8px;border-radius:10px;font-weight:600">Active</span>
-        </div>
-        <div style="font-size:0.75rem;color:#64748b;margin-top:2px" id="specHalfShirt">1.4 meters / shirt + 8 buttons</div>
-        <div style="font-size:1.45rem;font-weight:800;color:#0284c7;margin-top:6px" id="yieldHalfShirt">~142 pcs</div>
-        <div style="font-size:0.78rem;color:#d97706;font-weight:600" id="yieldHalfShirtButtons"><i class="fas fa-circle"></i> ~1,136 buttons needed</div>
-        <div id="stockCheckHalfShirt" style="font-size:0.75rem;margin-top:4px;display:none"></div>
-      </div>
-
-      <!-- 3. Trouser / Pant -->
-      <div class="yield-card" id="cardTrouser" onclick="selectEstimatorCard('trouser')" title="Click to select Trousers / Pants" style="background:#f8fafc;border:1px solid #e2e8f0;border-radius:8px;padding:14px;transition:all 0.2s;cursor:pointer">
-        <div style="display:flex;justify-content:space-between;align-items:center">
-          <div style="font-weight:700;color:#1e293b;font-size:0.92rem"><i class="fas fa-columns" style="color:#8b5cf6"></i> Trousers / Pants</div>
-          <span class="custom-badge" id="badgeTrouser" style="display:none;font-size:0.7rem;background:#8b5cf6;color:#fff;padding:2px 8px;border-radius:10px;font-weight:600">Active</span>
-        </div>
-        <div style="font-size:0.75rem;color:#64748b;margin-top:2px" id="specTrouser">1.25 meters / pant + 1 zip + 1 hook</div>
-        <div style="font-size:1.45rem;font-weight:800;color:#8b5cf6;margin-top:6px" id="yieldTrouser">~160 pcs</div>
-        <div style="font-size:0.78rem;color:#64748b;font-weight:600" id="yieldTrouserTrims"><i class="fas fa-check"></i> 160 zips &amp; hooks needed</div>
-        <div id="stockCheckTrouser" style="font-size:0.75rem;margin-top:4px;display:none"></div>
-      </div>
-
-      <!-- 4. Kurta -->
-      <div class="yield-card" id="cardKurta" onclick="selectEstimatorCard('kurta')" title="Click to select Kurtas" style="background:#f8fafc;border:1px solid #e2e8f0;border-radius:8px;padding:14px;transition:all 0.2s;cursor:pointer">
-        <div style="display:flex;justify-content:space-between;align-items:center">
-          <div style="font-weight:700;color:#1e293b;font-size:0.92rem"><i class="fas fa-user-tie" style="color:#64748b"></i> Kurtas</div>
-          <span class="custom-badge" id="badgeKurta" style="display:none;font-size:0.7rem;background:#475569;color:#fff;padding:2px 8px;border-radius:10px;font-weight:600">Active</span>
-        </div>
-        <div style="font-size:0.75rem;color:#64748b;margin-top:2px" id="specKurta">2.2 meters / kurta + 4 buttons</div>
-        <div style="font-size:1.45rem;font-weight:800;color:#475569;margin-top:6px" id="yieldKurta">~90 pcs</div>
-        <div style="font-size:0.78rem;color:#d97706;font-weight:600" id="yieldKurtaButtons"><i class="fas fa-circle"></i> ~360 buttons needed</div>
-        <div id="stockCheckKurta" style="font-size:0.75rem;margin-top:4px;display:none"></div>
-      </div>
-    </div>
-
-    <!-- Apply to Batch Form Button -->
-    <div style="display:flex;justify-content:flex-end;align-items:center;border-top:1px solid #dbeafe;padding-top:16px">
-      <button type="button" class="btn btn-primary" onclick="applyEstimatorToBatchForm()" style="font-weight:700;padding:8px 22px;box-shadow:0 2px 4px rgba(37,99,235,0.2)">
-        <i class="fas fa-arrow-down"></i> Apply to Batch Order / Production Form Below &darr;
-      </button>
     </div>
   </div>
+</div>
+
+<!-- Floating Swatch Tooltip (Fixed to Viewport, Never Clipped) -->
+<div id="swatchGlobalTooltip" class="swatch-global-tooltip" style="display:none;opacity:0;">
+  <div id="sgt_arrow" class="swatch-global-tooltip-arrow"></div>
+  <div id="sgt_content"></div>
 </div>
 
 <!-- ======================================================================= -->
@@ -644,7 +860,7 @@ include dirname(dirname(__DIR__)) . '/includes/header.php';
         <div class="form-row cols-3" style="margin-bottom:14px">
           <div class="form-group mb-0">
             <label class="form-label" style="font-weight:600">Client / Institution / Firm Name <span class="required">*</span></label>
-            <input type="text" name="client_firm" id="formClientFirm" class="form-control" placeholder="e.g. G4S Security Agency, Apollo Hospital, Raymond Retail..." list="firmSuggestions" value="G4S Security Agency" required>
+            <input type="text" name="client_firm" id="formClientFirm" class="form-control" placeholder="e.g. G4S Security Agency, Apollo Hospital, Raymond Retail..." list="firmSuggestions" value="" required>
             <datalist id="firmSuggestions">
               <option value="G4S Security Agency">
               <option value="SIS Security Group">
@@ -658,11 +874,12 @@ include dirname(dirname(__DIR__)) . '/includes/header.php';
           </div>
           <div class="form-group mb-0">
             <label class="form-label" style="font-weight:600">Batch Order Number</label>
-            <input type="text" name="batch_order_no" id="formBatchOrderNo" class="form-control" placeholder="e.g. SEC-2026-B01" value="SEC-<?= date('Ym') ?>-01" style="font-weight:700;color:#1e40af">
+            <input type="text" name="batch_order_no" id="formBatchOrderNo" class="form-control" placeholder="e.g. SEC-<?= date('Ym') ?>-01" value="" style="font-weight:700;color:#1e40af">
           </div>
           <div class="form-group mb-0">
             <label class="form-label" style="font-weight:600">Uniform Category <span class="required">*</span></label>
             <select name="uniform_category" id="formUniformCategory" class="form-select" onchange="onUniformCategoryChange(this.value)" style="font-weight:600">
+              <option value="" selected>-- Select Uniform Category --</option>
               <option value="Security Guard Uniform (Full Sleeve Shirt)">Security Guard Uniform (Full Sleeve Shirt)</option>
               <option value="Security Guard Uniform (Half Sleeve Shirt)">Security Guard Uniform (Half Sleeve Shirt)</option>
               <option value="Security Guard Trouser / Pant">Security Guard Trouser / Pant</option>
@@ -683,7 +900,7 @@ include dirname(dirname(__DIR__)) . '/includes/header.php';
           </div>
           <div class="form-group mb-0">
             <label class="form-label">Garment Type Identifier</label>
-            <input type="text" name="garment_type" id="formGarmentType" class="form-control" value="Full Sleeve Shirt" required>
+            <input type="text" name="garment_type" id="formGarmentType" class="form-control" value="" placeholder="e.g. Full Sleeve Shirt, Apron, Trouser" required>
             <input type="text" name="custom_garment" id="customGarmentInput" class="form-control mt-2" placeholder="e.g. Waistcoat, Blazer, Safari Suit" style="display:none">
           </div>
           <div class="form-group mb-0">
@@ -720,7 +937,11 @@ include dirname(dirname(__DIR__)) . '/includes/header.php';
               </tr>
             </thead>
             <tbody id="sizeRowsContainer">
-              <!-- Dynamically populated size rows -->
+              <tr id="sizeEmptyPlaceholder">
+                <td colspan="6" class="text-center text-muted py-3" style="font-size:0.85rem">
+                  <i class="fas fa-info-circle"></i> No size breakdown rows added yet. Click <strong>'+ Add Size Row'</strong> above or apply from the Estimator.
+                </td>
+              </tr>
             </tbody>
           </table>
         </div>
@@ -730,12 +951,12 @@ include dirname(dirname(__DIR__)) . '/includes/header.php';
           <div style="display:flex;align-items:center;gap:20px">
             <div>
               <span style="font-size:0.75rem;color:#64748b;text-transform:uppercase;font-weight:700">Total Units to Produce:</span>
-              <div style="font-size:1.35rem;font-weight:800;color:#1e40af" id="totalSizeUnitsDisplay">50 pcs</div>
-              <input type="hidden" name="units_produced" id="formUnitsProduced" value="50">
+              <div style="font-size:1.35rem;font-weight:800;color:#1e40af" id="totalSizeUnitsDisplay">0 pcs</div>
+              <input type="hidden" name="units_produced" id="formUnitsProduced" value="0">
             </div>
             <div style="border-left:1px solid #cbd5e1;padding-left:20px">
               <span style="font-size:0.75rem;color:#64748b;text-transform:uppercase;font-weight:700">Total Fabric Needed:</span>
-              <div style="font-size:1.35rem;font-weight:800;color:#059669" id="totalSizeClothDisplay">85.50 m</div>
+              <div style="font-size:1.35rem;font-weight:800;color:#059669" id="totalSizeClothDisplay">0.00 m</div>
             </div>
           </div>
           <div>
@@ -784,9 +1005,6 @@ include dirname(dirname(__DIR__)) . '/includes/header.php';
             <i class="fas fa-plus"></i> Add Another Material / Trim
           </button>
         </div>
-            <i class="fas fa-plus"></i> Add Another Material / Trim
-          </button>
-        </div>
 
         <div class="table-wrapper">
           <table id="consumedItemsTable">
@@ -800,7 +1018,11 @@ include dirname(dirname(__DIR__)) . '/includes/header.php';
               </tr>
             </thead>
             <tbody id="materialRowsContainer">
-              <!-- Material rows injected here -->
+              <tr id="materialEmptyPlaceholder">
+                <td colspan="5" class="text-center text-muted py-3" style="font-size:0.85rem">
+                  <i class="fas fa-info-circle"></i> No materials added yet. Click <strong>'Add Another Material / Trim'</strong> or use <strong>'⚡ Auto-Calculate Required Trims'</strong> above.
+                </td>
+              </tr>
             </tbody>
           </table>
         </div>
@@ -945,6 +1167,10 @@ function toggleFinishedProductSelect(checked) {
 // ── Uniform Category Change Handler ──────────────────────────────────────────
 function onUniformCategoryChange(cat) {
   const gTypeInp = document.getElementById('formGarmentType');
+  if (!cat) {
+    if (gTypeInp) gTypeInp.value = '';
+    return;
+  }
   if (gTypeInp) {
     if (cat.includes('Set')) gTypeInp.value = 'Shirt + Trouser Set';
     else if (cat.includes('Half Sleeve')) gTypeInp.value = 'Half Sleeve Shirt';
@@ -974,6 +1200,9 @@ function onUniformCategoryChange(cat) {
 
 // ── Dynamic Staff / Guard Size Rows ──────────────────────────────────────────
 function addSizeRow(size = '', qty = 10, meters = 1.70, style = 'Full Sleeve') {
+  const placeholder = document.getElementById('sizeEmptyPlaceholder');
+  if (placeholder) placeholder.remove();
+
   sizeRowIdx++;
   const container = document.getElementById('sizeRowsContainer');
 
@@ -1064,6 +1293,16 @@ function onSizeStyleChange(idx, el) {
 function removeSizeRow(idx) {
   const el = document.getElementById('size-row-' + idx);
   if (el) el.remove();
+  const container = document.getElementById('sizeRowsContainer');
+  if (container && container.querySelectorAll('tr').length === 0) {
+    container.innerHTML = `
+      <tr id="sizeEmptyPlaceholder">
+        <td colspan="6" class="text-center text-muted py-3" style="font-size:0.85rem">
+          <i class="fas fa-info-circle"></i> No size breakdown rows added yet. Click <strong>'+ Add Size Row'</strong> above or apply from the Estimator.
+        </td>
+      </tr>
+    `;
+  }
   recalcSizeTotals();
 }
 
@@ -1073,6 +1312,7 @@ function recalcSizeTotals() {
   let totalCloth = 0.0;
 
   container.querySelectorAll('tr').forEach(tr => {
+    if (tr.id === 'sizeEmptyPlaceholder') return;
     const qty = parseInt(tr.querySelector('.size-qty-input')?.value, 10) || 0;
     const meter = parseFloat(tr.querySelector('.size-meter-input')?.value) || 0;
     const sub = Math.round(qty * meter * 100) / 100;
@@ -1089,7 +1329,7 @@ function recalcSizeTotals() {
 
   if (unitsDisp) unitsDisp.textContent = totalUnits + ' pcs';
   if (clothDisp) clothDisp.textContent = totalCloth.toFixed(2) + ' m';
-  if (formUnits) formUnits.value = totalUnits > 0 ? totalUnits : 1;
+  if (formUnits) formUnits.value = totalUnits;
 }
 
 // ── Auto-Calculate Raw Materials from Size Breakdown ─────────────────────────
@@ -1100,7 +1340,11 @@ function autoCalculateTrimsFromBreakdown() {
   const uCat = document.getElementById('formUniformCategory')?.value || 'Security Guard Uniform';
 
   if (totalUnits <= 0) {
-    showToast('Please add at least one size row with quantity.', 'warning');
+    if (typeof showToast === 'function') {
+      showToast('Please add at least one size row with quantity before auto-calculating trims.', 'warning');
+    } else {
+      alert('Please add at least one size row with quantity before auto-calculating trims.');
+    }
     return;
   }
 
@@ -1110,25 +1354,28 @@ function autoCalculateTrimsFromBreakdown() {
   rowIdx = 0;
 
   // 1. Select primary fabric
-  const fabricOpt = document.getElementById('estimatorFabric')?.options[0];
-  const fabricId = fabricOpt ? parseInt(fabricOpt.value, 10) : '';
+  const primaryFabMat = selectedAdditionalMaterials.find(x => x.id !== 'manual_fabric' && (x.name.toLowerCase().includes('cloth') || x.name.toLowerCase().includes('fabric') || (x.unit && x.unit.toLowerCase().includes('meter'))));
+  const fabricId = primaryFabMat ? primaryFabMat.id : (ALL_RAW_MATERIALS.find(m => m.material_name.toLowerCase().includes('cloth') || m.material_name.toLowerCase().includes('fabric'))?.id || '');
   addMaterialRow('fabric', fabricId, totalCloth.toFixed(2), 'meters', `Cloth covers all body, collar, cuffs & pockets for ${totalUnits} uniforms`);
 
   // 2. Buttons
-  let buttonsPerGarment = 11;
-  if (uCat.includes('Half Sleeve')) buttonsPerGarment = 8;
-  else if (uCat.includes('Trouser') || uCat.includes('Pant')) buttonsPerGarment = 1;
+  let buttonsPerGarment = 0;
+  if (uCat.includes('Full Sleeve')) buttonsPerGarment = 11;
+  else if (uCat.includes('Half Sleeve')) buttonsPerGarment = 8;
   else if (uCat.includes('Apron')) buttonsPerGarment = 5;
-  else if (uCat.includes('Set')) buttonsPerGarment = 12; // 11 shirt + 1 pant
+  else if (uCat.includes('Set')) buttonsPerGarment = 11; // 11 shirt buttons
+  else if (uCat.includes('Trouser') || uCat.includes('Pant')) buttonsPerGarment = 0; // Trousers use hooks, NO buttons
 
-  const totalButtons = totalUnits * buttonsPerGarment;
-  const btnItem = ALL_RAW_MATERIALS.find(m => m.material_name.toLowerCase().includes('shirt button') || m.material_name.toLowerCase().includes('button'));
-  if (btnItem) {
-    addMaterialRow('button', btnItem.id, totalButtons, 'pieces', `${buttonsPerGarment} buttons per garment (${totalUnits} pieces)`);
+  if (buttonsPerGarment > 0) {
+    const totalButtons = totalUnits * buttonsPerGarment;
+    const btnItem = ALL_RAW_MATERIALS.find(m => m.material_name.toLowerCase().includes('shirt button') || m.material_name.toLowerCase().includes('button'));
+    if (btnItem) {
+      addMaterialRow('button', btnItem.id, totalButtons, 'pieces', `${buttonsPerGarment} buttons per garment (${totalUnits} pieces)`);
+    }
   }
 
   // 3. Shirt Collar Canvas (pre-cut canvas fusing ~15 pcs/packet)
-  if (!uCat.includes('Trouser') && !uCat.includes('Pant')) {
+  if (uCat.includes('Full Sleeve') || uCat.includes('Half Sleeve') || uCat.includes('Set') || (uCat.includes('Shirt') && !uCat.includes('Trouser'))) {
     const collarCanvasItem = ALL_RAW_MATERIALS.find(m => m.material_name.toLowerCase().includes('collar canvas') || m.sku.includes('COLLAR') || m.material_name.toLowerCase().includes('fusing'));
     if (collarCanvasItem) {
       addMaterialRow('other', collarCanvasItem.id, totalUnits, 'pieces', `1 pre-cut collar canvas piece per shirt (${totalUnits} pcs)`);
@@ -1243,10 +1490,30 @@ const SIZE_CLOTH_RATIOS = {
 
 let selectedAdditionalMaterials = [];
 let activeAppliedGarment = null;
+let currentSwatchCategory = 'all';
 
 function escapeHtml(str) {
   if (!str) return '';
   return String(str).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
+}
+
+function getMaterialCategoryKey(m) {
+  const name = (m.product_name || m.material_name || m.name || '').toLowerCase();
+  const sku = (m.sku || '').toLowerCase();
+  const unit = (m.size || m.unit || '').toLowerCase();
+  if (name.includes('zip') || sku.includes('zip') || name.includes('hook') || sku.includes('hook')) {
+    return 'zip_hook';
+  }
+  if (name.includes('button') || sku.includes('btn')) {
+    return 'button';
+  }
+  if (name.includes('waist') || sku.includes('wst') || name.includes('collar') || sku.includes('collar') || name.includes('fusing') || name.includes('canvas')) {
+    return 'canvas';
+  }
+  if (name.includes('cloth') || name.includes('fabric') || unit.includes('meter')) {
+    return 'fabric';
+  }
+  return 'other';
 }
 
 function getEstimatorFabricMeters() {
@@ -1265,8 +1532,389 @@ function getEstimatorFabricMeters() {
   }, 0);
 }
 
+// ── Material Unit & Specification Helpers ─────────────────────────────────
+function getMaterialDisplayUnit(m) {
+  const s = ((m && (m.size || m.unit)) || '').trim();
+  const n = ((m && (m.product_name || m.name || m.material_name)) || '').toLowerCase();
+  const sLower = s.toLowerCase();
+
+  // Explicit meter
+  if (sLower.includes('meter')) return 'Meters';
+  // Fabric / cloth
+  if (n.includes('cloth') || n.includes('fabric') || n.includes('linen') || n.includes('cotton')) {
+    return 'Meters';
+  }
+  // Canvas roll vs sheets
+  if (n.includes('canvas')) {
+    if (sLower.includes('15') || sLower.includes('pkt') || sLower.includes('packet')) return 'Packets';
+    if (sLower.includes('roll') || n.includes('roll')) return 'Meters';
+    return 'Meters';
+  }
+  // Trims: buttons, zips, hooks
+  if (n.includes('button') || n.includes('zip') || n.includes('hook')) {
+    return 'Pcs';
+  }
+  if (sLower.includes('pkt') || sLower.includes('packet')) {
+    return 'Packets';
+  }
+  if (sLower.includes('roll')) {
+    return 'Rolls';
+  }
+  if (sLower.includes('pc') || sLower.includes('piece')) {
+    return 'Pcs';
+  }
+  // Short clean unit fallback
+  if (s && s.length <= 8 && !sLower.includes('color') && !sLower.includes('@') && !sLower.includes(':')) {
+    return s;
+  }
+  return 'Pcs';
+}
+
+function getMaterialVariantDetail(m) {
+  const s = ((m && (m.size || m.unit || m.rawUnit)) || '').trim();
+  if (!s) return '';
+  const sLower = s.toLowerCase();
+  if (['pcs', 'piece', 'meters', 'meter', 'standard', 'free', 'roll', 'rolls', 'default'].includes(sLower)) {
+    return '';
+  }
+  let detail = s.replace(/^color:\s*/i, '').trim();
+  return detail;
+}
+
+// ── Visual Swatch Box Palette Rendering ─────────────────────────────────────
+let currentHoveredTile = null;
+
+function renderSwatchPalette() {
+  const grid = document.getElementById('swatchGridList');
+  if (!grid) return;
+
+  const list = (typeof ESTIMATOR_MATERIALS_LIST !== 'undefined' && ESTIMATOR_MATERIALS_LIST.length > 0)
+    ? ESTIMATOR_MATERIALS_LIST
+    : [];
+
+  let html = '';
+
+  // 1. Manual Fabric Tile
+  const isManualAdded = selectedAdditionalMaterials.some(x => x.id === 'manual_fabric');
+  html += `
+    <div class="swatch-tile ${isManualAdded ? 'is-selected' : ''}" 
+         id="swatchTile_manual_fabric" 
+         data-id="manual_fabric" 
+         data-category="fabric" 
+         data-name="Manual Cloth / Fabric" 
+         data-sku="MANUAL-ROLL"
+         data-cat-label="Custom meter entry"
+         data-stock-text="Custom Roll"
+         data-instock="1"
+         data-desc="Enter any custom fabric meter roll for simulation."
+         data-spec=""
+         onmouseenter="showSwatchTooltip(this)"
+         onmouseleave="hideSwatchTooltip()"
+         onclick="toggleSwatchTile('manual_fabric')">
+      <span class="swatch-check-badge" style="${isManualAdded ? 'display:flex' : 'display:none'}"><i class="fas fa-check"></i></span>
+      <div class="swatch-thumb-wrap" style="background:#eff6ff;border-color:#bfdbfe">
+        <i class="fas fa-cut" style="color:#2563eb;font-size:1.15rem"></i>
+      </div>
+      <div class="swatch-name" title="Manual Cloth / Fabric">Manual Fabric</div>
+      <div class="swatch-stock-badge in-stock" style="background:#dbeafe;color:#1e40af;border-color:#bfdbfe">Custom Roll</div>
+    </div>
+  `;
+
+  // 2. Inventory Materials Tiles
+  list.forEach(m => {
+    const isAdded = selectedAdditionalMaterials.some(x => String(x.id) === String(m.id));
+    const cat = getMaterialCategoryKey(m);
+    const stockNum = parseFloat(m.current_stock) || 0;
+    const inStock = stockNum > 0;
+    const cleanUnit = getMaterialDisplayUnit(m);
+    const variantDetail = getMaterialVariantDetail(m);
+
+    let iconHtml = '';
+    if (m.image_url) {
+      iconHtml = `<img src="${m.image_url}" alt="${escapeHtml(m.product_name)}">`;
+    } else if (cat === 'fabric') {
+      iconHtml = `<i class="fas fa-scroll" style="color:#2563eb;font-size:1.15rem"></i>`;
+    } else if (cat === 'button') {
+      iconHtml = `<i class="fas fa-dot-circle" style="color:#16a34a;font-size:1.15rem"></i>`;
+    } else if (cat === 'canvas') {
+      iconHtml = `<i class="fas fa-layer-group" style="color:#ca8a04;font-size:1.15rem"></i>`;
+    } else if (cat === 'zip_hook') {
+      iconHtml = `<i class="fas fa-link" style="color:#7c3aed;font-size:1.15rem"></i>`;
+    } else {
+      iconHtml = `<i class="fas fa-box" style="color:#64748b;font-size:1.15rem"></i>`;
+    }
+
+    const stockBadgeClass = inStock ? 'in-stock' : 'out-of-stock';
+    const stockBadgeText = `${stockNum.toLocaleString()} ${cleanUnit}`;
+
+    html += `
+      <div class="swatch-tile ${isAdded ? 'is-selected' : ''}" 
+           id="swatchTile_${m.id}" 
+           data-id="${m.id}" 
+           data-category="${cat}" 
+           data-name="${escapeHtml(m.product_name)}" 
+           data-sku="${escapeHtml(m.sku)}"
+           data-cat-label="${escapeHtml(m.material_type || m.category_name)}"
+           data-stock-text="${stockBadgeText}"
+           data-instock="${inStock ? '1' : '0'}"
+           data-desc="${escapeHtml(m.description || '')}"
+           data-spec="${escapeHtml(variantDetail)}"
+           onmouseenter="showSwatchTooltip(this)"
+           onmouseleave="hideSwatchTooltip()"
+           onclick="toggleSwatchTile('${m.id}')">
+        <span class="swatch-check-badge" style="${isAdded ? 'display:flex' : 'display:none'}"><i class="fas fa-check"></i></span>
+        <div class="swatch-thumb-wrap">
+          ${iconHtml}
+        </div>
+        <div class="swatch-name" title="${escapeHtml(m.product_name)}">
+          ${escapeHtml(m.product_name)}
+        </div>
+        <div class="swatch-stock-badge ${stockBadgeClass}" title="Available stock: ${stockBadgeText}${variantDetail ? ' (' + escapeHtml(variantDetail) + ')' : ''}">
+          ${stockBadgeText}
+        </div>
+      </div>
+    `;
+  });
+
+  grid.innerHTML = html;
+}
+
+// ── Viewport-Fixed Swatch Tooltip Functions (Never Clipped) ─────────────────
+function showSwatchTooltip(tile) {
+  if (!tile) return;
+  currentHoveredTile = tile;
+  const tooltip = document.getElementById('swatchGlobalTooltip');
+  const arrow = document.getElementById('sgt_arrow');
+  const content = document.getElementById('sgt_content');
+  if (!tooltip || !content) return;
+
+  const id = tile.getAttribute('data-id');
+  const name = tile.getAttribute('data-name') || '';
+  const sku = tile.getAttribute('data-sku') || '';
+  const catLabel = tile.getAttribute('data-cat-label') || '';
+  const stockText = tile.getAttribute('data-stock-text') || '';
+  const inStock = tile.getAttribute('data-instock') === '1';
+  const desc = tile.getAttribute('data-desc') || '';
+  const spec = tile.getAttribute('data-spec') || '';
+
+  const isAdded = selectedAdditionalMaterials.some(x => String(x.id) === String(id));
+
+  let actionText = '';
+  if (isAdded) {
+    actionText = '✓ Added to run (Click to remove)';
+  } else if (inStock || id === 'manual_fabric') {
+    actionText = 'Click to add into run →';
+  } else {
+    actionText = 'Out of stock (Click to add custom run)';
+  }
+
+  content.innerHTML = `
+    <div style="font-weight:700;font-size:0.83rem;color:#f8fafc;margin-bottom:3px;line-height:1.25">${escapeHtml(name)}</div>
+    ${spec ? `<div style="font-size:0.71rem;color:#fde047;margin-bottom:3px;font-weight:600"><i class="fas fa-tag" style="font-size:0.63rem;margin-right:3px"></i>${escapeHtml(spec)}</div>` : ''}
+    ${catLabel ? `<div style="font-size:0.71rem;color:#cbd5e1;margin-bottom:3px">Category: <span style="color:#93c5fd">${escapeHtml(catLabel)}</span></div>` : ''}
+    <div style="font-size:0.75rem;font-weight:700;color:${inStock || id === 'manual_fabric' ? '#4ade80' : '#f87171'}">
+      Available Stock: ${stockText}
+    </div>
+    ${desc ? `<div style="font-size:0.7rem;color:#94a3b8;margin-top:4px;border-top:1px dashed #475569;padding-top:4px;line-height:1.25">${escapeHtml(desc)}</div>` : ''}
+    <div style="margin-top:6px;font-size:0.7rem;color:${isAdded ? '#38bdf8' : '#67e8f9'};font-weight:700;display:flex;align-items:center;gap:4px">
+      ${actionText}
+    </div>
+  `;
+
+  tooltip.style.display = 'block';
+  repositionSwatchTooltip(tile);
+  tooltip.style.opacity = '1';
+}
+
+function repositionSwatchTooltip(tile) {
+  const tooltip = document.getElementById('swatchGlobalTooltip');
+  const arrow = document.getElementById('sgt_arrow');
+  if (!tooltip || !tile) return;
+
+  const rect = tile.getBoundingClientRect();
+  const tipWidth = 240;
+  const tipHeight = tooltip.offsetHeight || 130;
+
+  // Center horizontally over the tile
+  const tileCenterX = rect.left + rect.width / 2;
+  let tipLeft = tileCenterX - tipWidth / 2;
+
+  // Prevent overflowing viewport left/right edges
+  const minLeft = 12;
+  const maxLeft = Math.max(minLeft, (window.innerWidth || 1200) - tipWidth - 12);
+  if (tipLeft < minLeft) tipLeft = minLeft;
+  if (tipLeft > maxLeft) tipLeft = maxLeft;
+
+  // Vertical placement: default ABOVE tile, flip BELOW if not enough room
+  let placeBelow = false;
+  let tipTop = rect.top - tipHeight - 9;
+  if (tipTop < 10) {
+    tipTop = rect.bottom + 9;
+    placeBelow = true;
+  }
+
+  tooltip.style.left = tipLeft + 'px';
+  tooltip.style.top = tipTop + 'px';
+
+  // Position arrow directly pointing to the tile center
+  if (arrow) {
+    let arrowLeft = tileCenterX - tipLeft - 5;
+    if (arrowLeft < 12) arrowLeft = 12;
+    if (arrowLeft > tipWidth - 22) arrowLeft = tipWidth - 22;
+    arrow.style.left = arrowLeft + 'px';
+
+    if (placeBelow) {
+      arrow.style.top = '-5px';
+      arrow.style.bottom = 'auto';
+      arrow.style.borderTop = '1px solid #334155';
+      arrow.style.borderLeft = '1px solid #334155';
+      arrow.style.borderBottom = 'none';
+      arrow.style.borderRight = 'none';
+    } else {
+      arrow.style.bottom = '-5px';
+      arrow.style.top = 'auto';
+      arrow.style.borderBottom = '1px solid #334155';
+      arrow.style.borderRight = '1px solid #334155';
+      arrow.style.borderTop = 'none';
+      arrow.style.borderLeft = 'none';
+    }
+  }
+}
+
+function hideSwatchTooltip() {
+  currentHoveredTile = null;
+  const tooltip = document.getElementById('swatchGlobalTooltip');
+  if (tooltip) {
+    tooltip.style.opacity = '0';
+    tooltip.style.display = 'none';
+  }
+}
+
+// Window scroll & resize listeners to avoid stale floating tooltips
+window.addEventListener('scroll', function() {
+  if (currentHoveredTile) hideSwatchTooltip();
+}, true);
+window.addEventListener('resize', function() {
+  if (currentHoveredTile) hideSwatchTooltip();
+});
+
+function toggleSwatchTile(id) {
+  if (id === 'manual_fabric') {
+    const existingIdx = selectedAdditionalMaterials.findIndex(x => x.id === 'manual_fabric');
+    if (existingIdx >= 0) {
+      selectedAdditionalMaterials.splice(existingIdx, 1);
+      if (typeof showToast === 'function') showToast('Removed Manual Cloth from calculation.', 'info');
+    } else {
+      selectedAdditionalMaterials.push({
+        id: 'manual_fabric',
+        name: 'Manual Cloth / Fabric',
+        sku: 'MANUAL-CLOTH',
+        stock: 99999,
+        unit: 'Meters',
+        rawUnit: 'Meters',
+        variantDetail: '',
+        allocatedQty: 100
+      });
+      if (typeof showToast === 'function') showToast('Added Manual Cloth (100 meters) to calculation.', 'success');
+    }
+  } else {
+    const list = (typeof ESTIMATOR_MATERIALS_LIST !== 'undefined' && ESTIMATOR_MATERIALS_LIST.length > 0)
+      ? ESTIMATOR_MATERIALS_LIST
+      : ALL_RAW_MATERIALS;
+    const item = list.find(m => String(m.id) === String(id));
+    if (!item) return;
+
+    const existingIdx = selectedAdditionalMaterials.findIndex(x => String(x.id) === String(id));
+    if (existingIdx >= 0) {
+      selectedAdditionalMaterials.splice(existingIdx, 1);
+      if (typeof showToast === 'function') showToast('Removed ' + (item.product_name || item.material_name) + ' from calculation.', 'info');
+    } else {
+      const stock = parseFloat(item.current_stock) || 0;
+      const cleanUnit = getMaterialDisplayUnit(item);
+      const variantDetail = getMaterialVariantDetail(item);
+      selectedAdditionalMaterials.push({
+        id: item.id,
+        name: item.product_name || item.material_name,
+        sku: item.sku || '',
+        stock: stock,
+        unit: cleanUnit,
+        rawUnit: item.size || item.unit || '',
+        variantDetail: variantDetail,
+        allocatedQty: stock,
+        image_url: item.image_url || ''
+      });
+      if (typeof showToast === 'function') showToast('Added ' + (item.product_name || item.material_name) + ' to calculation.', 'success');
+    }
+  }
+
+  renderSelectedMaterialsCards();
+  recalcEstimatorYield();
+  if (activeAppliedGarment) {
+    applyCustomMeter();
+  }
+  updateSwatchTileSelectionStates();
+  if (currentHoveredTile) {
+    showSwatchTooltip(currentHoveredTile);
+  }
+}
+
+function clearAllEstimatorMaterials() {
+  selectedAdditionalMaterials = [];
+  renderSelectedMaterialsCards();
+  recalcEstimatorYield();
+  if (activeAppliedGarment) {
+    applyCustomMeter();
+  }
+  updateSwatchTileSelectionStates();
+  if (typeof showToast === 'function') showToast('Cleared all materials from calculation.', 'info');
+}
+
+function filterSwatchCategory(cat, btn) {
+  currentSwatchCategory = cat;
+  document.querySelectorAll('#swatchFilterTabs .swatch-filter-btn').forEach(b => b.classList.remove('active'));
+  if (btn) btn.classList.add('active');
+  applySwatchFilters();
+}
+
+function filterSwatchPalette() {
+  applySwatchFilters();
+}
+
+function applySwatchFilters() {
+  const search = (document.getElementById('swatchSearchInput')?.value || '').toLowerCase().trim();
+  const tiles = document.querySelectorAll('#swatchGridList .swatch-tile');
+  tiles.forEach(tile => {
+    const cat = tile.getAttribute('data-category') || 'all';
+    const name = (tile.getAttribute('data-name') || '').toLowerCase();
+    const sku = (tile.getAttribute('data-sku') || '').toLowerCase();
+
+    const matchesCat = (currentSwatchCategory === 'all') || (cat === currentSwatchCategory);
+    const matchesSearch = !search || name.includes(search) || sku.includes(search);
+
+    tile.style.display = (matchesCat && matchesSearch) ? 'flex' : 'none';
+  });
+}
+
+function updateSwatchTileSelectionStates() {
+  const tiles = document.querySelectorAll('#swatchGridList .swatch-tile');
+  tiles.forEach(tile => {
+    const id = tile.getAttribute('data-id');
+    const isAdded = selectedAdditionalMaterials.some(x => String(x.id) === String(id));
+    const badge = tile.querySelector('.swatch-check-badge');
+
+    if (isAdded) {
+      tile.classList.add('is-selected');
+      if (badge) badge.style.display = 'flex';
+    } else {
+      tile.classList.remove('is-selected');
+      if (badge) badge.style.display = 'none';
+    }
+  });
+}
+
 function addMaterialToEstimator() {
   const sel = document.getElementById('estimatorAddMaterialSelect');
+  if (!sel) return;
   const val = sel.value;
   if (!val) {
     if (typeof showToast === 'function') showToast('Please select a material first.', 'warning');
@@ -1291,7 +1939,13 @@ function addMaterialToEstimator() {
     return;
   }
 
-  selectedAdditionalMaterials.push({ id, name, sku, stock, unit, allocatedQty: stock });
+  const list = (typeof ESTIMATOR_MATERIALS_LIST !== 'undefined') ? ESTIMATOR_MATERIALS_LIST : [];
+  const found = list.find(m => String(m.id) === String(id));
+  const image_url = found ? (found.image_url || '') : '';
+  const cleanUnit = getMaterialDisplayUnit(found || { name, size: unit });
+  const variantDetail = getMaterialVariantDetail(found || { size: unit });
+
+  selectedAdditionalMaterials.push({ id, name, sku, stock, unit: cleanUnit, rawUnit: unit, variantDetail, allocatedQty: stock, image_url });
   renderSelectedMaterialsCards();
   sel.value = '';
   recalcEstimatorYield();
@@ -1327,7 +1981,9 @@ function quickAddTrim(type) {
       name: 'Manual Cloth / Fabric',
       sku: 'MANUAL-CLOTH',
       stock: 99999,
-      unit: 'meters',
+      unit: 'Meters',
+      rawUnit: 'Meters',
+      variantDetail: '',
       allocatedQty: 100
     });
     renderSelectedMaterialsCards();
@@ -1355,14 +2011,25 @@ function quickAddTrim(type) {
     const name = item.product_name || item.material_name;
     const sku = item.sku || '';
     const stock = parseFloat(item.current_stock) || 0;
-    const unit = item.size || item.unit || 'Pcs';
+    const cleanUnit = getMaterialDisplayUnit(item);
+    const variantDetail = getMaterialVariantDetail(item);
 
     if (selectedAdditionalMaterials.some(m => String(m.id) === String(id))) {
       if (typeof showToast === 'function') showToast(name + ' is already added.', 'info');
       return;
     }
 
-    selectedAdditionalMaterials.push({ id, name, sku, stock, unit, allocatedQty: stock });
+    selectedAdditionalMaterials.push({ 
+      id, 
+      name, 
+      sku, 
+      stock, 
+      unit: cleanUnit, 
+      rawUnit: item.size || item.unit || '', 
+      variantDetail, 
+      allocatedQty: stock, 
+      image_url: item.image_url || '' 
+    });
     renderSelectedMaterialsCards();
     recalcEstimatorYield();
     if (activeAppliedGarment) {
@@ -1396,7 +2063,7 @@ function updateAllocatedMaterialQty(idx, val, inputEl) {
     m.allocatedQty = maxStock;
     if (msgEl) {
       msgEl.style.display = 'inline-flex';
-      msgEl.innerHTML = `<i class="fas fa-ban"></i> Out of stock / Exceeds stock! Maximum available is <strong>${maxStock} ${escapeHtml(m.unit)}</strong>. Input reset to available stock.`;
+      msgEl.innerHTML = `<i class="fas fa-ban"></i> Out of stock! Maximum available is <strong>${maxStock} ${escapeHtml(m.unit)}</strong>. Input set to available stock.`;
       setTimeout(() => { if (msgEl) msgEl.style.display = 'none'; }, 4500);
     }
     if (typeof showToast === 'function') {
@@ -1440,13 +2107,19 @@ function renderSelectedMaterialsCards() {
   const container = document.getElementById('estimatorSelectedMaterialsList');
   if (!container) return;
 
+  const countBadge = document.getElementById('selectedCountBadge');
+  const clearBtn = document.getElementById('clearAllMaterialsBtn');
+  if (countBadge) countBadge.textContent = selectedAdditionalMaterials.length;
+  if (clearBtn) clearBtn.style.display = selectedAdditionalMaterials.length > 0 ? 'inline-block' : 'none';
+
   if (selectedAdditionalMaterials.length === 0) {
     container.innerHTML = `
-      <div style="background:#fff;border:1px dashed #cbd5e1;padding:14px 16px;border-radius:8px;font-size:0.84rem;color:#64748b;display:flex;align-items:center;gap:10px">
-        <i class="fas fa-layer-group text-primary" style="font-size:1.1rem"></i>
-        <span>No materials added yet. Choose fabric, buttons, collar canvas, zippers or hooks above to calculate production yield.</span>
+      <div style="background:#f8fafc;border:1px dashed #cbd5e1;padding:12px 14px;border-radius:8px;font-size:0.8rem;color:#64748b;display:flex;align-items:center;gap:8px">
+        <i class="fas fa-hand-pointer text-primary" style="font-size:0.95rem"></i>
+        <span>No materials selected yet. <strong>Click any swatch box above</strong> to calculate yield.</span>
       </div>
     `;
+    updateSwatchTileSelectionStates();
     return;
   }
 
@@ -1454,60 +2127,79 @@ function renderSelectedMaterialsCards() {
   selectedAdditionalMaterials.forEach((m, idx) => {
     const isManual = (m.id === 'manual_fabric');
     const isFabric = isManual || (m.name.toLowerCase().includes('cloth') || m.name.toLowerCase().includes('fabric') || ((m.unit && m.unit.toLowerCase().includes('meter')) && !m.name.toLowerCase().includes('waist') && !m.name.toLowerCase().includes('canvas')));
-    const isBtn = m.name.toLowerCase().includes('button') || m.sku.includes('BTN');
+    const isBtn = m.name.toLowerCase().includes('button') || (m.sku && m.sku.includes('BTN'));
     const isZip = m.name.toLowerCase().includes('zip');
     const isHook = m.name.toLowerCase().includes('hook');
-    const isCollar = m.name.toLowerCase().includes('collar') || m.sku.includes('COLLAR');
-    const isWaist = m.name.toLowerCase().includes('waist') || m.sku.includes('WST');
+    const isCollar = m.name.toLowerCase().includes('collar') || (m.sku && m.sku.includes('COLLAR'));
+    const isWaist = m.name.toLowerCase().includes('waist') || (m.sku && m.sku.includes('WST'));
 
-    let icon = isFabric ? '🧵' : (isBtn ? '🔘' : (isZip ? '🤐' : (isHook ? '🪝' : (isCollar ? '📐' : (isWaist ? '📏' : '📦')))));
-    let roleBadge = isFabric ? 'Cloth / Fabric Roll' : (isBtn ? 'Buttons & Fasteners' : (isZip ? 'Zippers' : (isHook ? 'Hooks & Eyes' : (isCollar ? 'Collar Canvas Fusing' : (isWaist ? 'Waistband Canvas' : 'Trim / Accessory')))));
-    let cardBg = isFabric ? '#eff6ff' : (isBtn ? '#f0fdf4' : (isCollar ? '#fefce8' : (isZip || isHook ? '#faf5ff' : '#f8fafc')));
-    let cardBorder = isFabric ? '#bfdbfe' : (isBtn ? '#bbf7d0' : (isCollar ? '#fef08a' : (isZip || isHook ? '#e9d5ff' : '#cbd5e1')));
-    let badgeColor = isFabric ? '#1e40af' : (isBtn ? '#166534' : (isCollar ? '#854d0e' : (isZip || isHook ? '#6b21a8' : '#334155')));
+    let iconHtml = '';
+    if (m.image_url) {
+      iconHtml = `<img src="${m.image_url}" style="width:34px;height:34px;border-radius:6px;object-fit:cover;border:1px solid #cbd5e1;flex-shrink:0" alt="">`;
+    } else if (isFabric) {
+      iconHtml = `<div style="width:34px;height:34px;border-radius:6px;background:#eff6ff;border:1px solid #bfdbfe;display:flex;align-items:center;justify-content:center;color:#2563eb;flex-shrink:0"><i class="fas fa-scroll"></i></div>`;
+    } else if (isBtn) {
+      iconHtml = `<div style="width:34px;height:34px;border-radius:6px;background:#f0fdf4;border:1px solid #bbf7d0;display:flex;align-items:center;justify-content:center;color:#16a34a;flex-shrink:0"><i class="fas fa-dot-circle"></i></div>`;
+    } else if (isCollar || isWaist) {
+      iconHtml = `<div style="width:34px;height:34px;border-radius:6px;background:#fefce8;border:1px solid #fef08a;display:flex;align-items:center;justify-content:center;color:#ca8a04;flex-shrink:0"><i class="fas fa-layer-group"></i></div>`;
+    } else if (isZip || isHook) {
+      iconHtml = `<div style="width:34px;height:34px;border-radius:6px;background:#faf5ff;border:1px solid #e9d5ff;display:flex;align-items:center;justify-content:center;color:#7c3aed;flex-shrink:0"><i class="fas fa-link"></i></div>`;
+    } else {
+      iconHtml = `<div style="width:34px;height:34px;border-radius:6px;background:#f8fafc;border:1px solid #cbd5e1;display:flex;align-items:center;justify-content:center;color:#64748b;flex-shrink:0"><i class="fas fa-box"></i></div>`;
+    }
 
     const currentQty = (m.allocatedQty !== undefined) ? m.allocatedQty : m.stock;
-    const stockDisplay = isManual
-      ? `Custom / Manual Entry`
-      : `<strong style="font-size:1.15rem">${m.stock.toLocaleString()}</strong> ${escapeHtml(m.unit)}`;
+    const cleanUnit = m.unit || getMaterialDisplayUnit(m);
+    const variantDetail = m.variantDetail !== undefined ? m.variantDetail : getMaterialVariantDetail(m);
+
+    // Detail spec pill (Color / packaging info shown cleanly, not clustered)
+    const specPillHtml = variantDetail ? `
+      <span class="badge" style="background:#f1f5f9;color:#475569;font-weight:600;font-size:0.68rem;padding:2px 7px;border-radius:10px;border:1px solid #e2e8f0;white-space:nowrap" title="Specification">
+        <i class="fas fa-tag text-muted" style="font-size:0.6rem;margin-right:3px"></i>${escapeHtml(variantDetail)}
+      </span>
+    ` : '';
 
     html += `
-      <div style="background:${cardBg};padding:14px 18px;border-radius:10px;border:1px solid ${cardBorder};margin-bottom:12px;box-shadow:0 1px 2px rgba(0,0,0,0.03);position:relative">
-        <div style="display:flex;justify-content:space-between;align-items:flex-start;flex-wrap:wrap;gap:12px">
-          <div style="flex:1;min-width:220px">
-            <div style="font-size:0.75rem;color:${badgeColor};text-transform:uppercase;font-weight:700;letter-spacing:0.5px">
-              ${icon} Selected Raw Material: <span style="font-weight:600;opacity:0.85">${roleBadge}</span>
+      <div class="selected-tray-row" style="display:flex;align-items:center;justify-content:space-between;gap:10px;padding:7px 10px;background:#ffffff;border:1px solid #e2e8f0;border-radius:8px;margin-bottom:6px;transition:all 0.15s">
+        <div style="display:flex;align-items:center;gap:10px;min-width:0;flex:1">
+          ${iconHtml}
+          <div style="min-width:0;flex:1">
+            <div style="display:flex;align-items:center;gap:6px;flex-wrap:wrap;margin-bottom:3px">
+              <span style="font-weight:700;font-size:0.83rem;color:#0f172a;line-height:1.25" title="${escapeHtml(m.name)}">
+                ${escapeHtml(m.name)}
+              </span>
+              ${specPillHtml}
             </div>
-            <div style="font-size:1.15rem;font-weight:800;color:#0f172a;margin-top:2px">
-              ${escapeHtml(m.name)} <span style="font-size:0.8rem;color:#64748b;font-weight:600">(${escapeHtml(m.sku)})</span>
+            <div style="font-size:0.73rem;color:#475569;display:flex;align-items:center;gap:6px">
+              <span>Available Stock:</span>
+              <strong style="color:${isManual ? '#2563eb' : '#15803d'};font-weight:700;background:${isManual ? '#eff6ff' : '#f0fdf4'};padding:1px 6px;border-radius:4px;border:1px solid ${isManual ? '#bfdbfe' : '#bbf7d0'}">
+                ${isManual ? 'Custom Entry' : `${m.stock.toLocaleString()} ${cleanUnit}`}
+              </strong>
             </div>
-            <div style="font-size:0.88rem;color:${badgeColor};margin-top:2px">
-              Available in Stock: ${stockDisplay}
-            </div>
-          </div>
-          <div>
-            <button type="button" class="btn btn-sm btn-outline-danger" onclick="removeMaterialFromEstimator(${idx})" style="font-size:0.78rem;font-weight:600;padding:4px 12px;border-radius:6px;display:flex;align-items:center;gap:4px">
-              <i class="fas fa-trash-alt"></i> Remove
-            </button>
           </div>
         </div>
 
-        <!-- Material Units Input inside the Card -->
-        <div style="margin-top:12px;padding-top:10px;border-top:1px dashed ${cardBorder};display:flex;align-items:center;gap:12px;flex-wrap:wrap">
-          <label for="matQtyInput_${idx}" style="font-weight:600;font-size:0.86rem;color:${badgeColor};margin-bottom:0">
-            Enter ${escapeHtml(m.name)} Units for Calculation:
-          </label>
-          <div style="display:flex;align-items:center;gap:6px">
-            <input type="number" id="matQtyInput_${idx}" class="form-control form-control-sm" step="${isFabric ? '0.1' : '1'}" min="0" ${isManual ? '' : `max="${m.stock}"`} value="${currentQty}" oninput="updateAllocatedMaterialQty(${idx}, this.value, this)" onblur="validateAllocatedMaterialQty(${idx}, this)" style="font-size:1.05rem;font-weight:700;width:150px;background:#fff">
-            <span style="font-weight:700;color:${badgeColor};font-size:0.88rem">${escapeHtml(m.unit)}</span>
+        <div style="display:flex;align-items:center;gap:8px;flex-shrink:0">
+          <div style="display:flex;align-items:center;gap:4px">
+            <input type="number" id="matQtyInput_${idx}" class="form-control form-control-sm text-center"
+                   step="${isFabric ? '0.1' : '1'}" min="0" ${isManual ? '' : `max="${m.stock}"`}
+                   value="${currentQty}"
+                   oninput="updateAllocatedMaterialQty(${idx}, this.value, this)"
+                   onblur="validateAllocatedMaterialQty(${idx}, this)"
+                   style="font-size:0.88rem;font-weight:700;width:76px;height:32px;background:#ffffff;border:1px solid #cbd5e1;border-radius:6px;padding:2px 4px">
+            <span style="font-size:0.75rem;font-weight:700;color:#334155;min-width:28px">${cleanUnit}</span>
           </div>
-          <div id="stockExceededMsg_${idx}" style="display:none;width:100%;color:#b91c1c;font-weight:700;font-size:0.78rem;background:#fee2e2;padding:4px 10px;border-radius:4px;border:1px solid #fca5a5;align-items:center;gap:6px;margin-top:4px"></div>
+          <button type="button" class="btn btn-xs btn-outline-danger" onclick="removeMaterialFromEstimator(${idx})" style="padding:4px 8px;border-radius:6px;font-size:0.75rem" title="Remove material">
+            <i class="fas fa-times"></i>
+          </button>
         </div>
       </div>
+      <div id="stockExceededMsg_${idx}" style="display:none;width:100%;color:#b91c1c;font-weight:700;font-size:0.73rem;background:#fee2e2;padding:3px 8px;border-radius:4px;border:1px solid #fca5a5;margin-bottom:6px"></div>
     `;
   });
 
   container.innerHTML = html;
+  updateSwatchTileSelectionStates();
 }
 
 function onGarmentOrSizeChange() {
@@ -1520,15 +2212,43 @@ function onGarmentOrSizeChange() {
   const gVal = gSel.value;
   const sVal = sSel.value;
 
-  // Set default buttons for selected garment if user switches garment
+  const trimBox = document.getElementById('estimatorTrimBox');
+  const trimLabel = document.getElementById('estimatorTrimLabel');
+  const trimUnit = document.getElementById('estimatorTrimUnit');
+
+  // Dynamically update trim input (Buttons / Hooks) based on selected garment
   if (btnInput) {
-    if (gVal === 'full_shirt') btnInput.value = 11;
-    else if (gVal === 'half_shirt') btnInput.value = 8;
-    else if (gVal === 'tshirt') btnInput.value = 2;
-    else if (gVal === 'trouser') btnInput.value = 1;
-    else if (gVal === 'apron') btnInput.value = 5;
-    else if (gVal === 'kurta') btnInput.value = 4;
-    else if (gVal === 'custom') btnInput.value = 0;
+    if (gVal === 'trouser') {
+      if (trimBox) trimBox.style.display = 'block';
+      if (trimLabel) trimLabel.textContent = 'Hooks per Pc:';
+      btnInput.value = 1;
+      if (trimUnit) trimUnit.textContent = 'hooks';
+    } else if (gVal === 'full_shirt') {
+      if (trimBox) trimBox.style.display = 'block';
+      if (trimLabel) trimLabel.textContent = 'Buttons per Pc:';
+      btnInput.value = 11;
+      if (trimUnit) trimUnit.textContent = 'btns';
+    } else if (gVal === 'half_shirt') {
+      if (trimBox) trimBox.style.display = 'block';
+      if (trimLabel) trimLabel.textContent = 'Buttons per Pc:';
+      btnInput.value = 8;
+      if (trimUnit) trimUnit.textContent = 'btns';
+    } else if (gVal === 'apron') {
+      if (trimBox) trimBox.style.display = 'block';
+      if (trimLabel) trimLabel.textContent = 'Buttons per Pc:';
+      btnInput.value = 5;
+      if (trimUnit) trimUnit.textContent = 'btns';
+    } else if (gVal === 'tshirt') {
+      if (trimBox) trimBox.style.display = 'block';
+      if (trimLabel) trimLabel.textContent = 'Buttons per Pc:';
+      btnInput.value = 2;
+      if (trimUnit) trimUnit.textContent = 'btns';
+    } else if (gVal === 'custom') {
+      if (trimBox) trimBox.style.display = 'block';
+      if (trimLabel) trimLabel.textContent = 'Trims/Btns per Pc:';
+      btnInput.value = 0;
+      if (trimUnit) trimUnit.textContent = 'units';
+    }
   }
 
   if (sVal === 'custom') {
@@ -1605,20 +2325,26 @@ function applyCustomMeter() {
     let maxSupportedPcs = Infinity;
 
     if (nameLow.includes('button') || sku.includes('BTN')) {
-      isApplicable = true;
-      const customBtnsInput = parseFloat(document.getElementById('estimatorManualButtons')?.value);
-      let btnRate = (!isNaN(customBtnsInput) && customBtnsInput >= 0) ? customBtnsInput : 11;
-      perPcRatio = btnRate;
-      if (btnRate > 0) {
-        ratioDesc = btnRate + ' buttons/pc';
-      } else {
-        ratioDesc = '0 buttons/pc';
+      if (garmentKey === 'trouser') {
+        // Trousers do NOT require buttons!
         isApplicable = false;
+      } else {
+        const customBtnsInput = parseFloat(document.getElementById('estimatorManualButtons')?.value);
+        let defaultBtnRate = (garmentKey === 'apron') ? 5 : (garmentKey === 'half_shirt' ? 8 : (garmentKey === 'tshirt' ? 2 : 11));
+        let btnRate = (!isNaN(customBtnsInput) && customBtnsInput >= 0) ? customBtnsInput : defaultBtnRate;
+        perPcRatio = btnRate;
+        if (btnRate > 0) {
+          isApplicable = true;
+          ratioDesc = btnRate + ' buttons/pc';
+        } else {
+          isApplicable = false;
+          ratioDesc = '0 buttons/pc';
+        }
       }
     } else if (nameLow.includes('collar') || sku.includes('COLLAR')) {
       if (garmentKey === 'full_shirt' || garmentKey === 'half_shirt') {
         isApplicable = true;
-        const isPacket15 = m.unit.toLowerCase().includes('15');
+        const isPacket15 = (m.rawUnit || m.unit || '').toLowerCase().includes('15');
         perPcRatio = isPacket15 ? (1 / 15) : 1;
         ratioDesc = isPacket15 ? '1 collar pc / shirt (~1/15 packet)' : '1 collar pc / shirt';
       }
@@ -1631,8 +2357,10 @@ function applyCustomMeter() {
     } else if (nameLow.includes('hook') || sku.includes('HOOK')) {
       if (garmentKey === 'trouser') {
         isApplicable = true;
-        perPcRatio = 1;
-        ratioDesc = '1 hook set / trouser';
+        const customHooksInput = parseFloat(document.getElementById('estimatorManualButtons')?.value);
+        let hookRate = (!isNaN(customHooksInput) && customHooksInput >= 0) ? customHooksInput : 1;
+        perPcRatio = hookRate;
+        ratioDesc = hookRate + (hookRate === 1 ? ' hook set / trouser' : ' hook sets / trouser');
       }
     } else if (nameLow.includes('waist') || sku.includes('WST')) {
       if (garmentKey === 'trouser') {
@@ -1669,6 +2397,9 @@ function applyCustomMeter() {
   });
 
   const finalFeasiblePcs = Math.min(pcsFromCloth, bottleneckMaxPcs);
+  if (activeAppliedGarment) {
+    activeAppliedGarment.feasiblePcs = finalFeasiblePcs;
+  }
   const usedCloth = (finalFeasiblePcs * meterPerPc).toFixed(1);
   const leftoverCloth = Math.max(0, fabricMeters - (finalFeasiblePcs * meterPerPc)).toFixed(1);
   const hasShortage = materialRequirements.some(r => !r.isSufficient);
@@ -1827,7 +2558,14 @@ function clearCustomMeter() {
   const bInp = document.getElementById('estimatorManualButtons');
   if (bInp) bInp.value = '11';
 
-  ['cardFullShirt', 'cardHalfShirt', 'cardTrouser', 'cardKurta'].forEach(id => {
+  const trimBox = document.getElementById('estimatorTrimBox');
+  const trimLabel = document.getElementById('estimatorTrimLabel');
+  const trimUnit = document.getElementById('estimatorTrimUnit');
+  if (trimBox) trimBox.style.display = 'block';
+  if (trimLabel) trimLabel.textContent = 'Buttons per Pc:';
+  if (trimUnit) trimUnit.textContent = 'btns';
+
+  ['cardFullShirt', 'cardHalfShirt', 'cardTrouser', 'cardApron'].forEach(id => {
     const el = document.getElementById(id);
     if (el) {
       el.style.border = '1px solid #e2e8f0';
@@ -1835,7 +2573,7 @@ function clearCustomMeter() {
       el.style.background = '#f8fafc';
     }
   });
-  ['badgeFullShirt', 'badgeHalfShirt', 'badgeTrouser', 'badgeKurta'].forEach(id => {
+  ['badgeFullShirt', 'badgeHalfShirt', 'badgeTrouser', 'badgeApron'].forEach(id => {
     const b = document.getElementById(id);
     if (b) b.style.display = 'none';
   });
@@ -1844,7 +2582,7 @@ function clearCustomMeter() {
 }
 
 function highlightMatchingCard(key, customPcs, customMeter) {
-  ['cardFullShirt', 'cardHalfShirt', 'cardTrouser', 'cardKurta'].forEach(id => {
+  ['cardFullShirt', 'cardHalfShirt', 'cardTrouser', 'cardApron'].forEach(id => {
     const el = document.getElementById(id);
     if (el) {
       el.style.border = '1px solid #e2e8f0';
@@ -1852,7 +2590,7 @@ function highlightMatchingCard(key, customPcs, customMeter) {
       el.style.background = '#f8fafc';
     }
   });
-  ['badgeFullShirt', 'badgeHalfShirt', 'badgeTrouser', 'badgeKurta'].forEach(id => {
+  ['badgeFullShirt', 'badgeHalfShirt', 'badgeTrouser', 'badgeApron'].forEach(id => {
     const b = document.getElementById(id);
     if (b) b.style.display = 'none';
   });
@@ -1862,7 +2600,7 @@ function highlightMatchingCard(key, customPcs, customMeter) {
   if (key === 'full_shirt') { cardId = 'cardFullShirt'; badgeId = 'badgeFullShirt'; }
   else if (key === 'half_shirt') { cardId = 'cardHalfShirt'; badgeId = 'badgeHalfShirt'; }
   else if (key === 'trouser') { cardId = 'cardTrouser'; badgeId = 'badgeTrouser'; }
-  else if (key === 'kurta') { cardId = 'cardKurta'; badgeId = 'badgeKurta'; }
+  else if (key === 'apron') { cardId = 'cardApron'; badgeId = 'badgeApron'; }
 
   if (cardId) {
     const c = document.getElementById(cardId);
@@ -1916,7 +2654,7 @@ function recalcEstimatorYield() {
   const totalAllBtnStock = allBtns.reduce((acc, x) => acc + getQty(x), 0);
   
   const totalCollarPcs = collarMats.reduce((acc, x) => {
-    const isPkt15 = (x.unit && x.unit.toLowerCase().includes('15'));
+    const isPkt15 = ((x.rawUnit || x.unit || '').toLowerCase().includes('15'));
     const q = getQty(x);
     return acc + (isPkt15 ? (q * 15) : q);
   }, 0);
@@ -2032,18 +2770,18 @@ function recalcEstimatorYield() {
   }
 
   // ─────────────────────────────────────────────────────────────
-  // 3. Trousers / Pants: dynamic cloth meter + 1 zip + 1 hook + dynamic button
+  // 3. Trousers / Pants: dynamic cloth meter + 1 zip + dynamic hook (NO buttons)
   // ─────────────────────────────────────────────────────────────
   const rateTrouser = (activeGarment === 'trouser' && !isNaN(customMeter) && customMeter > 0) ? customMeter : 1.25;
-  const btnsTrouser = (activeGarment === 'trouser' && !isNaN(customBtns) && customBtns >= 0) ? customBtns : 1;
+  const hooksTrouser = (activeGarment === 'trouser' && !isNaN(customBtns) && customBtns >= 0) ? customBtns : 1;
   const trs = m > 0 ? Math.floor(m / rateTrouser) : 0;
-  const trsBtnNeed = trs * btnsTrouser;
+  const trsHookNeed = trs * hooksTrouser;
 
   const specTrouserEl = document.getElementById('specTrouser');
-  if (specTrouserEl) specTrouserEl.textContent = `${rateTrouser} meters / pant + 1 zip + 1 hook` + (btnsTrouser > 0 ? ` + ${btnsTrouser} button` : '');
+  if (specTrouserEl) specTrouserEl.textContent = `${rateTrouser} meters / pant + 1 zip + ${hooksTrouser} hook${hooksTrouser > 1 ? 's' : ''}`;
   document.getElementById('yieldTrouser').textContent = '~' + trs.toLocaleString() + ' pcs';
   document.getElementById('yieldTrouserTrims').innerHTML = m > 0
-    ? ('<i class="fas fa-check"></i> ' + trs.toLocaleString() + ' zips & hooks needed' + (btnsTrouser > 0 ? ` (~${trsBtnNeed} btn)` : ''))
+    ? ('<i class="fas fa-check"></i> ' + trs.toLocaleString() + ' zips & ' + trsHookNeed.toLocaleString() + ' hooks needed')
     : '<span style="color:#64748b;font-weight:500"><i class="fas fa-info-circle text-primary"></i> Add cloth/fabric above to calculate</span>';
 
   let scTrsHtml = [];
@@ -2059,11 +2797,12 @@ function recalcEstimatorYield() {
   }
 
   if (m > 0 && hookMats.length > 0) {
-    maxTrsTrims = Math.min(maxTrsTrims, totalHookStock);
-    if (totalHookStock >= trs) {
+    const maxWithHook = hooksTrouser > 0 ? Math.floor(totalHookStock / hooksTrouser) : trs;
+    maxTrsTrims = Math.min(maxTrsTrims, maxWithHook);
+    if (totalHookStock >= trsHookNeed) {
       scTrsHtml.push(`<div style="color:#15803d;font-weight:600"><i class="fas fa-check-circle"></i> Hooks sufficient (${totalHookStock.toLocaleString()} entered)</div>`);
     } else {
-      scTrsHtml.push(`<div style="color:#b91c1c;font-weight:600"><i class="fas fa-exclamation-triangle"></i> Short by ${(trs - totalHookStock).toLocaleString()} hooks (Entered: ${totalHookStock.toLocaleString()}, max ~${totalHookStock} pants)</div>`);
+      scTrsHtml.push(`<div style="color:#b91c1c;font-weight:600"><i class="fas fa-exclamation-triangle"></i> Short by ${(trsHookNeed - totalHookStock).toLocaleString()} hooks (Entered: ${totalHookStock.toLocaleString()}, max ~${maxWithHook} pants)</div>`);
     }
   }
 
@@ -2077,17 +2816,7 @@ function recalcEstimatorYield() {
     }
   }
 
-  if (m > 0 && pantBtns.length > 0 && btnsTrouser > 0) {
-    const maxWithBtn = Math.floor(totalPantBtnStock / btnsTrouser);
-    maxTrsTrims = Math.min(maxTrsTrims, maxWithBtn);
-    if (totalPantBtnStock >= trsBtnNeed) {
-      scTrsHtml.push(`<div style="color:#15803d;font-weight:600"><i class="fas fa-check-circle"></i> Pant buttons sufficient (${totalPantBtnStock.toLocaleString()} entered)</div>`);
-    } else {
-      scTrsHtml.push(`<div style="color:#b91c1c;font-weight:600"><i class="fas fa-exclamation-triangle"></i> Short by ${(trsBtnNeed - totalPantBtnStock).toLocaleString()} buttons (Entered: ${totalPantBtnStock.toLocaleString()}, max ~${maxWithBtn} pants)</div>`);
-    }
-  }
-
-  if (trs > 0 && maxTrsTrims < trs && (zipMats.length > 0 || hookMats.length > 0 || waistCanvasMats.length > 0 || pantBtns.length > 0)) {
+  if (trs > 0 && maxTrsTrims < trs && (zipMats.length > 0 || hookMats.length > 0 || waistCanvasMats.length > 0)) {
     scTrsHtml.push(`<div style="margin-top:3px;padding:3px 6px;background:#fee2e2;border-radius:4px;color:#991b1b;font-weight:700;font-size:0.75rem"><i class="fas fa-lock"></i> Limited to ~${maxTrsTrims} pcs with entered trims</div>`);
   }
 
@@ -2102,44 +2831,48 @@ function recalcEstimatorYield() {
   }
 
   // ─────────────────────────────────────────────────────────────
-  // 4. Kurtas: dynamic cloth meter + dynamic buttons
+  // 4. Aprons / Doctor Coats: dynamic cloth meter + dynamic buttons
   // ─────────────────────────────────────────────────────────────
-  const rateKurta = (activeGarment === 'kurta' && !isNaN(customMeter) && customMeter > 0) ? customMeter : 2.20;
-  const btnsKurta = (activeGarment === 'kurta' && !isNaN(customBtns) && customBtns >= 0) ? customBtns : 4;
-  const krt = m > 0 ? Math.floor(m / rateKurta) : 0;
-  const krtBtnNeed = krt * btnsKurta;
+  const rateApron = (activeGarment === 'apron' && !isNaN(customMeter) && customMeter > 0) ? customMeter : 2.00;
+  const btnsApron = (activeGarment === 'apron' && !isNaN(customBtns) && customBtns >= 0) ? customBtns : 5;
+  const apr = m > 0 ? Math.floor(m / rateApron) : 0;
+  const aprBtnNeed = apr * btnsApron;
 
-  const specKurtaEl = document.getElementById('specKurta');
-  if (specKurtaEl) specKurtaEl.textContent = `${rateKurta} meters / kurta + ${btnsKurta} buttons`;
-  document.getElementById('yieldKurta').textContent = '~' + krt.toLocaleString() + ' pcs';
-  document.getElementById('yieldKurtaButtons').innerHTML = m > 0
-    ? ('<i class="fas fa-circle"></i> ~' + krtBtnNeed.toLocaleString() + ' buttons needed')
-    : '<span style="color:#64748b;font-weight:500"><i class="fas fa-info-circle text-primary"></i> Add fabric/cloth above to calculate</span>';
+  const specApronEl = document.getElementById('specApron');
+  if (specApronEl) specApronEl.textContent = `${rateApron} meters / apron + ${btnsApron} buttons`;
+  const yieldApronEl = document.getElementById('yieldApron');
+  if (yieldApronEl) yieldApronEl.textContent = '~' + apr.toLocaleString() + ' pcs';
+  const yieldApronButtonsEl = document.getElementById('yieldApronButtons');
+  if (yieldApronButtonsEl) {
+    yieldApronButtonsEl.innerHTML = m > 0
+      ? ('<i class="fas fa-circle"></i> ~' + aprBtnNeed.toLocaleString() + ' buttons needed')
+      : '<span style="color:#64748b;font-weight:500"><i class="fas fa-info-circle text-primary"></i> Add fabric/cloth above to calculate</span>';
+  }
 
-  let scKrtHtml = [];
-  let maxKrtTrims = krt;
+  let scAprHtml = [];
+  let maxAprTrims = apr;
 
   if (m > 0 && allBtns.length > 0) {
-    const maxWithBtn = btnsKurta > 0 ? Math.floor(totalAllBtnStock / btnsKurta) : krt;
-    maxKrtTrims = Math.min(maxKrtTrims, maxWithBtn);
-    if (totalAllBtnStock >= krtBtnNeed) {
-      scKrtHtml.push(`<div style="color:#15803d;font-weight:600"><i class="fas fa-check-circle"></i> Button stock sufficient (${totalAllBtnStock.toLocaleString()} entered)</div>`);
+    const maxWithBtn = btnsApron > 0 ? Math.floor(totalAllBtnStock / btnsApron) : apr;
+    maxAprTrims = Math.min(maxAprTrims, maxWithBtn);
+    if (totalAllBtnStock >= aprBtnNeed) {
+      scAprHtml.push(`<div style="color:#15803d;font-weight:600"><i class="fas fa-check-circle"></i> Button stock sufficient (${totalAllBtnStock.toLocaleString()} entered)</div>`);
     } else {
-      scKrtHtml.push(`<div style="color:#b91c1c;font-weight:600"><i class="fas fa-exclamation-triangle"></i> Short by ${(krtBtnNeed - totalAllBtnStock).toLocaleString()} buttons (Entered: ${totalAllBtnStock.toLocaleString()}, max ~${maxWithBtn} kurtas)</div>`);
+      scAprHtml.push(`<div style="color:#b91c1c;font-weight:600"><i class="fas fa-exclamation-triangle"></i> Short by ${(aprBtnNeed - totalAllBtnStock).toLocaleString()} buttons (Entered: ${totalAllBtnStock.toLocaleString()}, max ~${maxWithBtn} aprons)</div>`);
     }
   }
 
-  if (krt > 0 && maxKrtTrims < krt && allBtns.length > 0) {
-    scKrtHtml.push(`<div style="margin-top:3px;padding:3px 6px;background:#fee2e2;border-radius:4px;color:#991b1b;font-weight:700;font-size:0.75rem"><i class="fas fa-lock"></i> Limited to ~${maxKrtTrims} pcs with entered trims</div>`);
+  if (apr > 0 && maxAprTrims < apr && allBtns.length > 0) {
+    scAprHtml.push(`<div style="margin-top:3px;padding:3px 6px;background:#fee2e2;border-radius:4px;color:#991b1b;font-weight:700;font-size:0.75rem"><i class="fas fa-lock"></i> Limited to ~${maxAprTrims} pcs with entered trims</div>`);
   }
 
-  const scKrt = document.getElementById('stockCheckKurta');
-  if (scKrt) {
-    if (scKrtHtml.length > 0) {
-      scKrt.style.display = 'block';
-      scKrt.innerHTML = scKrtHtml.join('');
+  const scApr = document.getElementById('stockCheckApron');
+  if (scApr) {
+    if (scAprHtml.length > 0) {
+      scApr.style.display = 'block';
+      scApr.innerHTML = scAprHtml.join('');
     } else {
-      scKrt.style.display = 'none';
+      scApr.style.display = 'none';
     }
   }
 
@@ -2153,31 +2886,190 @@ function applyEstimatorToBatchForm() {
   const formCard = document.getElementById('consumptionFormCard');
   if (!formCard) return;
 
-  // Garment selection
   const gSel = document.getElementById('estimatorGarmentSelect');
-  const gVal = gSel ? gSel.value : '';
+  const sSel = document.getElementById('estimatorGarmentSize');
+  const mInp = document.getElementById('estimatorManualMeter');
+  const bInp = document.getElementById('estimatorManualButtons');
+
+  const gVal = gSel ? gSel.value : 'full_shirt';
+  const sVal = sSel ? sSel.value : '40';
+  const meterPerPc = parseFloat(mInp?.value) || 1.70;
+  const customTrim = parseFloat(bInp?.value);
+
+  // Map size value to standard label
+  const sizeMap = {
+    '36': '36 (XS)',
+    '38': '38 (S)',
+    '40': '40 (M)',
+    '42': '42 (L)',
+    '44': '44 (XL)',
+    '46': '46 (XXL)',
+    'free': 'Free Size',
+    'custom': 'Custom'
+  };
+  const sizeLabel = sizeMap[sVal] || '40 (M)';
+
+  // Style
+  let style = 'Standard';
+  if (gVal === 'full_shirt') style = 'Full Sleeve';
+  else if (gVal === 'half_shirt') style = 'Half Sleeve';
+
+  // Garment category & identifier
+  let uniformCat = 'Security Guard Uniform (Full Sleeve Shirt)';
+  let garmentIdentifier = 'Full Sleeve Shirt';
+  let defaultPrefix = 'G4S-SEC';
 
   if (gVal === 'full_shirt') {
-    const uc = document.getElementById('formUniformCategory');
-    if (uc) uc.value = 'Security Guard Uniform (Full Sleeve Shirt)';
+    uniformCat = 'Security Guard Uniform (Full Sleeve Shirt)';
+    garmentIdentifier = 'Full Sleeve Shirt';
+    defaultPrefix = 'G4S-SEC';
   } else if (gVal === 'half_shirt') {
-    const uc = document.getElementById('formUniformCategory');
-    if (uc) uc.value = 'Security Guard Uniform (Half Sleeve Shirt)';
+    uniformCat = 'Security Guard Uniform (Half Sleeve Shirt)';
+    garmentIdentifier = 'Half Sleeve Shirt';
+    defaultPrefix = 'G4S-SEC';
   } else if (gVal === 'trouser') {
-    const uc = document.getElementById('formUniformCategory');
-    if (uc) uc.value = 'Security Guard Uniform (Trousers / Pants)';
+    uniformCat = 'Security Guard Trouser / Pant';
+    garmentIdentifier = 'Trouser / Pant';
+    defaultPrefix = 'G4S-TRS';
+  } else if (gVal === 'apron') {
+    uniformCat = 'Doctor / Hospital Apron';
+    garmentIdentifier = 'Doctor Apron';
+    defaultPrefix = 'APOLLO-APR';
+  } else if (gVal === 'tshirt') {
+    uniformCat = 'Corporate Executive Uniform';
+    garmentIdentifier = 'T-Shirt / Polo';
+    defaultPrefix = 'CORP-TSH';
+  } else if (gVal === 'custom') {
+    uniformCat = 'Custom Uniform Order';
+    garmentIdentifier = 'Custom Uniform';
+    defaultPrefix = 'CUST-BATCH';
   }
+
+  // Update Section 2 form fields
+  const uc = document.getElementById('formUniformCategory');
+  if (uc) uc.value = uniformCat;
+  const gt = document.getElementById('formGarmentType');
+  if (gt) gt.value = garmentIdentifier;
+
+  // Determine units to produce
+  let unitsToProduce = 50;
+  if (activeAppliedGarment && activeAppliedGarment.feasiblePcs > 0) {
+    unitsToProduce = activeAppliedGarment.feasiblePcs;
+  } else {
+    const fabMeters = getEstimatorFabricMeters();
+    if (fabMeters > 0 && meterPerPc > 0) {
+      unitsToProduce = Math.max(1, Math.floor(fabMeters / meterPerPc));
+    }
+  }
+
+  // Set Batch Order Number if default
+  const batchInp = document.getElementById('formBatchOrderNo');
+  if (batchInp && (!batchInp.value || batchInp.value.startsWith('SEC-') || batchInp.value.startsWith('BATCH-'))) {
+    const d = new Date();
+    const ym = d.getFullYear() + String(d.getMonth() + 1).padStart(2, '0');
+    batchInp.value = `${defaultPrefix}-${ym}-01`;
+  }
+
+  // 1. Populate Staff / Guard Size Breakdown Table
+  const sizeContainer = document.getElementById('sizeRowsContainer');
+  if (sizeContainer) {
+    sizeContainer.innerHTML = '';
+    sizeRowIdx = 0;
+    addSizeRow(sizeLabel, unitsToProduce, meterPerPc, style);
+  }
+
+  // 2. Populate Materials Consumed Table
+  const matContainer = document.getElementById('materialRowsContainer');
+  if (matContainer) {
+    matContainer.innerHTML = '';
+    rowIdx = 0;
+
+    const totalClothMeters = parseFloat((unitsToProduce * meterPerPc).toFixed(2));
+
+    // Primary Fabric
+    const primaryFabMat = selectedAdditionalMaterials.find(x => x.id !== 'manual_fabric' && (x.name.toLowerCase().includes('cloth') || x.name.toLowerCase().includes('fabric') || (x.unit && x.unit.toLowerCase().includes('meter'))));
+    const fabVariantId = primaryFabMat ? primaryFabMat.id : (ALL_RAW_MATERIALS.find(m => m.material_name.toLowerCase().includes('cloth') || m.material_name.toLowerCase().includes('fabric'))?.id || '');
+    const fabName = primaryFabMat ? primaryFabMat.name : (ALL_RAW_MATERIALS.find(m => m.id == fabVariantId)?.material_name || 'Fabric Roll');
+
+    addMaterialRow('fabric', fabVariantId, totalClothMeters.toFixed(2), 'meters', `${meterPerPc}m per piece for ${unitsToProduce} ${garmentIdentifier}`);
+
+    // Trims according to garment
+    if (gVal === 'trouser') {
+      // Hook
+      const hookItem = ALL_RAW_MATERIALS.find(m => m.material_name.toLowerCase().includes('hook') || m.sku.includes('HOOK'));
+      const hookRate = (!isNaN(customTrim) && customTrim >= 0) ? customTrim : 1;
+      if (hookItem && hookRate > 0) {
+        addMaterialRow('hook', hookItem.id, unitsToProduce * hookRate, 'sets', `${hookRate} waist hook per trouser (${unitsToProduce * hookRate} sets)`);
+      }
+      // Zipper
+      const zipItem = ALL_RAW_MATERIALS.find(m => m.material_name.toLowerCase().includes('zip') || m.sku.includes('ZIP'));
+      if (zipItem) {
+        addMaterialRow('zipper', zipItem.id, unitsToProduce, 'pieces', `1 zipper per trouser (${unitsToProduce} pcs)`);
+      }
+      // Waist Canvas
+      const waistItem = ALL_RAW_MATERIALS.find(m => m.material_name.toLowerCase().includes('waist canvas') || m.sku.includes('WST'));
+      if (waistItem) {
+        addMaterialRow('other', waistItem.id, unitsToProduce, 'meters', `1m waist canvas per trouser (${unitsToProduce}m)`);
+      }
+    } else if (gVal === 'full_shirt' || gVal === 'half_shirt') {
+      // Buttons
+      const btnItem = ALL_RAW_MATERIALS.find(m => m.material_name.toLowerCase().includes('shirt button') || m.material_name.toLowerCase().includes('button'));
+      const defaultBtns = (gVal === 'half_shirt') ? 8 : 11;
+      const btnRate = (!isNaN(customTrim) && customTrim >= 0) ? customTrim : defaultBtns;
+      if (btnItem && btnRate > 0) {
+        addMaterialRow('button', btnItem.id, unitsToProduce * btnRate, 'pieces', `${btnRate} buttons per shirt (${unitsToProduce * btnRate} pcs)`);
+      }
+      // Collar Canvas
+      const collarItem = ALL_RAW_MATERIALS.find(m => m.material_name.toLowerCase().includes('collar canvas') || m.sku.includes('COLLAR') || m.material_name.toLowerCase().includes('fusing'));
+      if (collarItem) {
+        addMaterialRow('other', collarItem.id, unitsToProduce, 'pieces', `1 pre-cut collar canvas per shirt (${unitsToProduce} pcs)`);
+      }
+    } else if (gVal === 'apron') {
+      // Buttons
+      const btnItem = ALL_RAW_MATERIALS.find(m => m.material_name.toLowerCase().includes('button'));
+      const btnRate = (!isNaN(customTrim) && customTrim >= 0) ? customTrim : 5;
+      if (btnItem && btnRate > 0) {
+        addMaterialRow('button', btnItem.id, unitsToProduce * btnRate, 'pieces', `${btnRate} buttons per doctor apron (${unitsToProduce * btnRate} pcs)`);
+      }
+    }
+  }
+
+  // Set notes
+  const notesInp = document.querySelector('input[name="notes"]');
+  if (notesInp) {
+    notesInp.value = `Production batch for ${unitsToProduce} ${garmentIdentifier} (${sizeLabel}) — ${meterPerPc}m/pc cloth & matching trims`;
+  }
+
+  // Flash highlight banner in Section 2
+  let alertBox = document.getElementById('appliedEstimatorBanner');
+  if (!alertBox) {
+    alertBox = document.createElement('div');
+    alertBox.id = 'appliedEstimatorBanner';
+    formCard.querySelector('.card-body').prepend(alertBox);
+  }
+  alertBox.className = 'alert alert-success';
+  alertBox.style.cssText = 'margin-bottom:18px;border-left:4px solid #10b981;background:#ecfdf5;color:#065f46;font-size:0.88rem;display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:10px';
+  alertBox.innerHTML = `
+    <div>
+      <strong><i class="fas fa-check-circle text-success" style="font-size:1.1rem;margin-right:6px"></i> Production Batch Loaded from Estimator:</strong>
+      <span><strong>${unitsToProduce} pcs</strong> of <strong>${garmentIdentifier} (${sizeLabel})</strong> using <strong>${(unitsToProduce * meterPerPc).toFixed(1)}m</strong> cloth and required trims. Review client firm details below and click <strong>'Record Material Used & Deduct Stock'</strong> to finalize.</span>
+    </div>
+    <span class="badge" style="background:#10b981;color:#fff;font-size:0.75rem">Ready to Produce</span>
+  `;
 
   // Scroll smoothly to Section 2
   formCard.scrollIntoView({ behavior: 'smooth' });
 
   if (typeof showToast === 'function') {
-    showToast('Estimator values mapped to Batch Order form! Check guard sizes & trims below.', 'success');
+    showToast(`Loaded ${unitsToProduce} pcs batch (${sizeLabel}) into Production Form!`, 'success');
   }
 }
 
 // ── Dynamic Material Rows ───────────────────────────────────────────────────
 function addMaterialRow(role = 'fabric', preselectId = '', defaultQty = '', defaultUnit = 'meters', notes = '') {
+  const placeholder = document.getElementById('materialEmptyPlaceholder');
+  if (placeholder) placeholder.remove();
+
   rowIdx++;
   const container = document.getElementById('materialRowsContainer');
 
@@ -2261,6 +3153,16 @@ function onMaterialSelected(idx, selectEl) {
 function removeMaterialRow(idx) {
   const el = document.getElementById('mat-row-' + idx);
   if (el) el.remove();
+  const container = document.getElementById('materialRowsContainer');
+  if (container && container.querySelectorAll('tr').length === 0) {
+    container.innerHTML = `
+      <tr id="materialEmptyPlaceholder">
+        <td colspan="5" class="text-center text-muted py-3" style="font-size:0.85rem">
+          <i class="fas fa-info-circle"></i> No materials added yet. Click <strong>'Add Another Material / Trim'</strong> or use <strong>'⚡ Auto-Calculate Required Trims'</strong> above.
+        </td>
+      </tr>
+    `;
+  }
 }
 
 // ── View Batch & Consumption Details ─────────────────────────────────────────
@@ -2377,17 +3279,9 @@ function closeModal(id) {
 // Initial setup
 document.addEventListener('DOMContentLoaded', function() {
   selectedAdditionalMaterials = [];
+  renderSwatchPalette();
   renderSelectedMaterialsCards();
   recalcEstimatorYield();
-
-  // Populate standard size breakdown for 50 security guard uniforms
-  addSizeRow('38 (S)', 10, 1.55, 'Full Sleeve');
-  addSizeRow('40 (M)', 20, 1.70, 'Full Sleeve');
-  addSizeRow('42 (L)', 15, 1.85, 'Full Sleeve');
-  addSizeRow('44 (XL)', 5, 2.00, 'Full Sleeve');
-
-  // Auto-calculate trims for initial sizes
-  autoCalculateTrimsFromBreakdown();
 });
 </script>
 

@@ -290,6 +290,7 @@ function paginate(int $total, int $page, int $perPage = DEFAULT_PAGE_SIZE): arra
         'per_page'    => $perPage,
         'page'        => $page,
         'total_pages' => $totalPages,
+        'pages'       => $totalPages,
         'offset'      => $offset,
         'has_prev'    => $page > 1,
         'has_next'    => $page < $totalPages,
@@ -374,6 +375,18 @@ function uploadImage(array $file, string $destination, string $prefix = '') {
 
     return false;
 }
+
+/**
+ * Generic file/image upload wrapper
+ */
+function uploadFile(array $file, string $folder = 'products', array $allowedTypes = ALLOWED_IMAGE_TYPES): array {
+    $dest = UPLOAD_PATH . rtrim($folder, '/') . '/';
+    $res = uploadImage($file, $dest, 'mat_');
+    if ($res) {
+        return ['success' => true, 'filename' => $res];
+    }
+    return ['success' => false, 'error' => 'Failed to upload file.'];
+}
 // =====================================================
 // MOBILE NUMBER HELPERS
 // =====================================================
@@ -428,9 +441,9 @@ function getActiveProfile(): string {
         return $_SESSION['active_profile'];
     }
 
-    // Default fallback only on initial fresh session
+    // Default fallback only on initial fresh session or direct URL access
     $currentPath = $_SERVER['PHP_SELF'] ?? '';
-    if (strpos($currentPath, '/admin/purchases') !== false || strpos($currentPath, '/admin/suppliers') !== false) {
+    if (strpos($currentPath, '/admin/fashion-kingdom') !== false || strpos($currentPath, '/admin/purchases') !== false || strpos($currentPath, '/admin/suppliers') !== false) {
         $_SESSION['active_profile'] = 'fashion_kingdom';
         return 'fashion_kingdom';
     }

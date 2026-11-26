@@ -10,7 +10,7 @@ requireAdmin();
 
 $activeProfile = getActiveProfile();
 if ($activeProfile === 'fashion_kingdom' && (!isset($_GET['profile']) || $_GET['profile'] !== 'unnatti')) {
-    header('Location: ' . APP_URL . '/admin/purchases/materials.php');
+    header('Location: ' . APP_URL . '/admin/fashion-kingdom/add_material.php');
     exit;
 }
 

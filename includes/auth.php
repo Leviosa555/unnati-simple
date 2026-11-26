@@ -17,6 +17,13 @@ function requireLogin(string $redirectTo = ''): void {
         header("Location: $url");
         exit;
     }
+    if (!empty($_SESSION['force_password_change'])) {
+        $currentUri = $_SERVER['PHP_SELF'] ?? '';
+        if (strpos($currentUri, 'change_password.php') === false && strpos($currentUri, 'logout.php') === false) {
+            header('Location: ' . APP_URL . '/change_password.php?forced=1');
+            exit;
+        }
+    }
 }
 
 /** Check if logged in */

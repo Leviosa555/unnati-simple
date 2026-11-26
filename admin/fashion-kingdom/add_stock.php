@@ -1,0 +1,2073 @@
+<?php
+/**
+ * Fashion Kingdom: Receive Stock (Inward Consignment)
+ * Single Purpose: Log incoming fabrics, buttons, rolls, zips, hooks & trims with dynamic calculator modal.
+ */
+require_once dirname(dirname(__DIR__)) . '/config/config.php';
+require_once dirname(dirname(__DIR__)) . '/includes/auth.php';
+require_once dirname(dirname(__DIR__)) . '/includes/functions.php';
+requireAdmin();
+
+$_SESSION['active_profile'] = 'fashion_kingdom';
+
+$errors = [];
+$successMsg = '';
+
+// Handle Purchase Consignment POST Submission
+if (($_SERVER['REQUEST_METHOD'] ?? '') === 'POST') {
+    validateCSRF();
+
+    $supplierName = sanitize(trim($_POST['supplier_name'] ?? ''));
+    $invoiceNo    = sanitize(trim($_POST['supplier_invoice_no'] ?? ''));
+    $purchaseDate = sanitize(trim($_POST['purchase_date'] ?? date('Y-m-d')));
+    $notes        = sanitize(trim($_POST['notes'] ?? ''));
+    $items        = $_POST['items'] ?? [];
+
+    if (empty($supplierName)) {
+        $errors[] = 'Please enter or select a Supplier / Mill Name.';
+    }
+    if (empty($invoiceNo)) {
+        $errors[] = 'Please enter the Supplier Invoice / Bill Number.';
+    }
+    if (empty($items) || !is_array($items)) {
+        $errors[] = 'Please add at least one material to this consignment.';
+    }
+
+    if (empty($errors)) {
+        try {
+            db()->beginTransaction();
+
+            // 1. Get or create supplier
+            $supplier = db()->fetchOne("SELECT id, name FROM suppliers WHERE name = ?", [$supplierName]);
+            if ($supplier) {
+                $supplierId = (int)$supplier['id'];
+            } else {
+                $supplierId = db()->insert("INSERT INTO suppliers (name, status) VALUES (?, 'active')", [$supplierName]);
+            }
+
+            // 2. Generate purchase number
+            $purchaseNo = 'PO/' . date('Y/m') . '/' . str_pad((string)rand(1, 9999), 4, '0', STR_PAD_LEFT);
+            $totalAmount = 0.0;
+            $totalQty = 0;
+            $totalItemsCount = 0;
+            $validItems = [];
+
+            $uploadDir = dirname(dirname(__DIR__)) . '/uploads/products/';
+            if (!is_dir($uploadDir)) {
+                @mkdir($uploadDir, 0755, true);
+            }
+
+            foreach ($items as $idx => $item) {
+                $variantId  = (int)($item['variant_id'] ?? 0);
+                $qty        = (float)($item['qty'] ?? 0);
+                $purPrice   = (float)($item['purchase_price'] ?? 0);
+                $purGstPct  = (float)($item['purchase_gst_pct'] ?? 5.0);
+                $manualName = sanitize(trim($item['manual_name'] ?? ''));
+                $manualUnit = sanitize(trim($item['manual_unit'] ?? 'Meter'));
+                $customSpec = sanitize(trim($item['custom_spec'] ?? ''));
+                $garmentCat = sanitize(trim($item['garment_category'] ?? 'General'));
+
+                if (($variantId <= 0 && $manualName === '') || $qty <= 0 || $purPrice < 0) {
+                    continue; // Skip invalid rows
+                }
+
+                $productId = null;
+                $uploadedImageName = null;
+
+                // Handle file upload for this line if present
+                if (isset($_FILES["item_image_{$idx}"]) && $_FILES["item_image_{$idx}"]['error'] === UPLOAD_ERR_OK) {
+                    $ext = strtolower(pathinfo($_FILES["item_image_{$idx}"]['name'], PATHINFO_EXTENSION));
+                    if (in_array($ext, ['jpg', 'jpeg', 'png', 'webp', 'gif'])) {
+                        $filename = 'mat_' . uniqid() . '.' . $ext;
+                        if (move_uploaded_file($_FILES["item_image_{$idx}"]['tmp_name'], $uploadDir . $filename)) {
+                            $uploadedImageName = $filename;
+                        }
+                    }
+                }
+
+                // A. On-the-fly manual raw material creation
+                if ($variantId <= 0 && $manualName !== '') {
+                    $existingVar = db()->fetchOne(
+                        "SELECT pv.id, pv.sku, p.id AS product_id, pv.size, pv.current_stock 
+                         FROM product_variants pv 
+                         JOIN products p ON pv.product_id = p.id 
+                         WHERE p.name = ? AND p.item_type = 'material' LIMIT 1",
+                        [$manualName]
+                    );
+
+                    if ($existingVar) {
+                        $variantId  = (int)$existingVar['id'];
+                        $productId  = (int)$existingVar['product_id'];
+                        $curStock   = (float)$existingVar['current_stock'];
+                        if ($uploadedImageName) {
+                            db()->execute("UPDATE products SET image = ? WHERE id = ?", [$uploadedImageName, $productId]);
+                        }
+                    } else {
+                        // Category mapping: 34 = Fabrics, 35 = Trims & Accessories
+                        $catId = 34;
+                        if (stripos($manualUnit, 'Pcs') !== false || stripos($manualName, 'Button') !== false || stripos($manualName, 'Hook') !== false || stripos($manualName, 'Zip') !== false || stripos($manualName, 'Thread') !== false || stripos($manualName, 'Canvas') !== false || stripos($manualName, 'Trim') !== false) {
+                            $catId = 35;
+                        }
+
+                        $cleanCode = strtoupper(preg_replace('/[^A-Z0-9]/', '', substr($manualName, 0, 8))) ?: 'MAT';
+                        $sku = 'MAT-' . $cleanCode . '-01';
+                        $skuCount = (int)(db()->fetchOne("SELECT COUNT(*) as c FROM product_variants WHERE sku = ?", [$sku])['c'] ?? 0);
+                        if ($skuCount > 0) {
+                            $sku = 'MAT-' . $cleanCode . '-' . rand(10, 99);
+                        }
+
+                        $cleanGarmentCat = in_array($garmentCat, ['Pant / Trouser', 'Shirt']) ? $garmentCat : 'General';
+
+                        $newProdId = db()->insert(
+                            "INSERT INTO products (category_id, item_type, garment_category, name, brand, status, created_by, image) 
+                             VALUES (?, 'material', ?, ?, 'Manual Tailoring Material', 'active', ?, ?)",
+                            [$catId, $cleanGarmentCat, $manualName, currentUserId(), $uploadedImageName]
+                        );
+
+                        $initialSize = (!empty($customSpec)) ? $customSpec : ($manualUnit ?: 'Meter');
+                        $gstAmtCalc  = round($purPrice * ($purGstPct / 100), 2);
+                        $pwgCalc     = round($purPrice + $gstAmtCalc, 2);
+
+                        $newVarId = db()->insert(
+                            "INSERT INTO product_variants (product_id, sku, size, purchase_price, purchase_gst_pct, purchase_gst_amount, purchase_price_with_gst, current_stock, min_stock_alert, status) 
+                             VALUES (?, ?, ?, ?, ?, ?, ?, 0, 5, 'active')",
+                            [$newProdId, $sku, $initialSize, $purPrice, $purGstPct, $gstAmtCalc, $pwgCalc]
+                        );
+
+                        $variantId = (int)$newVarId;
+                        $productId = (int)$newProdId;
+                        $curStock  = 0;
+                    }
+                } else {
+                    // B. Existing material variant from database
+                    $existingVar = db()->fetchOne(
+                        "SELECT pv.id, pv.sku, pv.product_id, pv.size, pv.current_stock 
+                         FROM product_variants pv 
+                         JOIN products p ON pv.product_id = p.id 
+                         WHERE pv.id = ?",
+                        [$variantId]
+                    );
+                    if (!$existingVar) continue;
+
+                    $productId = (int)$existingVar['product_id'];
+                    $curStock  = (float)$existingVar['current_stock'];
+
+                    if ($uploadedImageName) {
+                        db()->execute("UPDATE products SET image = ? WHERE id = ?", [$uploadedImageName, $productId]);
+                    }
+                }
+
+                // Handle custom specification on existing variant if needed
+                if (!empty($customSpec)) {
+                    $specVar = db()->fetchOne("SELECT id, current_stock FROM product_variants WHERE product_id = ? AND size = ?", [$productId, $customSpec]);
+                    if ($specVar) {
+                        $variantId = (int)$specVar['id'];
+                        $curStock  = (float)$specVar['current_stock'];
+                    } else {
+                        $cleanSpecCode = strtoupper(preg_replace('/[^A-Z0-9]/', '', substr($customSpec, 0, 8)));
+                        $newSku = 'MAT-' . ($cleanSpecCode ?: rand(100, 999)) . '-' . rand(10, 99);
+                        $gstAmtCalc = round($purPrice * ($purGstPct / 100), 2);
+                        $pwgCalc    = round($purPrice + $gstAmtCalc, 2);
+                        $newVarId = db()->insert(
+                            "INSERT INTO product_variants (product_id, sku, size, purchase_price, purchase_gst_pct, purchase_gst_amount, purchase_price_with_gst, current_stock, min_stock_alert, status) 
+                             VALUES (?, ?, ?, ?, ?, ?, ?, 0, 5, 'active')",
+                            [$productId, $newSku, $customSpec, $purPrice, $purGstPct, $gstAmtCalc, $pwgCalc]
+                        );
+                        $variantId = (int)$newVarId;
+                        $curStock  = 0;
+                    }
+                }
+
+                // Line pricing calculations
+                $gstPerUnit   = round($purPrice * ($purGstPct / 100), 2);
+                $priceWithGst = round($purPrice + $gstPerUnit, 2);
+                $lineGst      = round($gstPerUnit * $qty, 2);
+                $lineTotal    = round($priceWithGst * $qty, 2);
+
+                $totalAmount     += $lineTotal;
+                $totalQty        += (int)$qty;
+                $totalItemsCount++;
+
+                $validItems[] = [
+                    'variant_id'              => $variantId,
+                    'qty'                     => (int)$qty,
+                    'purchase_price'          => $purPrice,
+                    'purchase_gst_pct'        => $purGstPct,
+                    'purchase_gst_amount'     => $gstPerUnit,
+                    'purchase_price_with_gst' => $priceWithGst,
+                    'total_amount'            => $lineTotal,
+                    'old_stock'               => (int)$curStock
+                ];
+            }
+
+            if (empty($validItems)) {
+                throw new Exception('No valid materials found in the consignment table.');
+            }
+
+            // 3. Create purchase record
+            $purchaseId = db()->insert(
+                "INSERT INTO purchases 
+                 (purchase_no, purchase_date, supplier_id, supplier_name, supplier_invoice_no, total_items, total_qty, total_amount, notes, status, created_by)
+                 VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, 'active', ?)",
+                [$purchaseNo, $purchaseDate, $supplierId, $supplierName, $invoiceNo, $totalItemsCount, $totalQty, $totalAmount, $notes ?: null, currentUserId()]
+            );
+
+            // 4. Record purchase items & update stock with ledger audit log
+            foreach ($validItems as $vi) {
+                db()->insert(
+                    "INSERT INTO purchase_items 
+                     (purchase_id, variant_id, qty, purchase_price, purchase_gst_pct, purchase_gst_amount, purchase_price_with_gst, total_amount, remaining_qty)
+                     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)",
+                    [
+                        $purchaseId,
+                        $vi['variant_id'],
+                        $vi['qty'],
+                        $vi['purchase_price'],
+                        $vi['purchase_gst_pct'],
+                        $vi['purchase_gst_amount'],
+                        $vi['purchase_price_with_gst'],
+                        $vi['total_amount'],
+                        $vi['qty']
+                    ]
+                );
+
+                // Update current stock and latest purchase rates
+                $newStock = $vi['old_stock'] + $vi['qty'];
+                db()->execute(
+                    "UPDATE product_variants 
+                     SET current_stock = ?, purchase_price = ?, purchase_gst_pct = ?, purchase_gst_amount = ?, purchase_price_with_gst = ? 
+                     WHERE id = ?",
+                    [$newStock, $vi['purchase_price'], $vi['purchase_gst_pct'], $vi['purchase_gst_amount'], $vi['purchase_price_with_gst'], $vi['variant_id']]
+                );
+
+                // Audit ledger stock movement
+                db()->insert(
+                    "INSERT INTO stock_movements 
+                     (variant_id, movement_type, qty_change, qty_before, qty_after, reference_id, reference_type, notes, created_by)
+                     VALUES (?, 'purchase', ?, ?, ?, ?, 'purchase', ?, ?)",
+                    [
+                        $vi['variant_id'],
+                        $vi['qty'],
+                        $vi['old_stock'],
+                        $newStock,
+                        $purchaseId,
+                        "Stock Inward: $purchaseNo ($supplierName)",
+                        currentUserId()
+                    ]
+                );
+            }
+
+            db()->commit();
+
+            logActivity("Stock inward consignment recorded: $purchaseNo from $supplierName ($totalItemsCount materials, total: ₹$totalAmount)", 'purchase', $purchaseId, 'purchases');
+            $_SESSION['flash_success'] = "Consignment <strong>$purchaseNo</strong> from <strong>$supplierName</strong> saved successfully! All materials inwarded into stock.";
+            header('Location: ' . APP_URL . '/admin/fashion-kingdom/stock.php?success=stock_added');
+            exit;
+
+        } catch (Exception $e) {
+            db()->rollBack();
+            $errors[] = 'Failed to save consignment: ' . $e->getMessage();
+        }
+    }
+}
+
+// Fetch active suppliers for datalist suggestions
+$suppliers = db()->fetchAll("SELECT id, name FROM suppliers WHERE status = 'active' ORDER BY name ASC");
+
+// Fetch active materials for client-side quick autocomplete/search
+$materialsList = db()->fetchAll("
+    SELECT pv.id AS variant_id, pv.sku, pv.size, pv.current_stock, pv.purchase_price, pv.purchase_gst_pct,
+           p.name AS product_name, COALESCE(c.name, 'General') AS cat_name, p.image
+    FROM product_variants pv
+    JOIN products p ON pv.product_id = p.id
+    LEFT JOIN categories c ON p.category_id = c.id
+    WHERE pv.status = 'active' AND p.status = 'active' AND p.item_type = 'material'
+    ORDER BY p.name ASC, pv.size ASC
+");
+
+$pageTitle  = 'Materials / Fabrics in this Consignment';
+$activePage = 'fk_add_stock';
+$breadcrumb = [
+    ['label' => 'Fashion Kingdom', 'url' => APP_URL . '/admin/fashion-kingdom/index.php'],
+    ['label' => 'Stock', 'url' => APP_URL . '/admin/fashion-kingdom/stock.php'],
+    ['label' => 'Receive Stock']
+];
+
+include dirname(dirname(__DIR__)) . '/includes/header.php';
+?>
+<link rel="stylesheet" href="<?= APP_URL ?>/assets/css/fashion-kingdom.css">
+
+<style>
+/* Exact styling matching reference screenshots and Fashion Kingdom palette */
+.fk-consignment-card {
+  background: #ffffff;
+  border: 1px solid #e2e8f0;
+  border-radius: 12px;
+  overflow: visible;
+  box-shadow: 0 1px 4px rgba(0,0,0,0.04);
+  margin-bottom: 24px;
+}
+.fk-consignment-header {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  padding: 16px 20px;
+  border-bottom: 1px solid #e2e8f0;
+  background: #ffffff;
+  flex-wrap: wrap;
+  gap: 12px;
+}
+.fk-consignment-title {
+  font-size: 1.05rem;
+  font-weight: 700;
+  color: #0f172a;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin-bottom: 2px;
+}
+.fk-consignment-subtitle {
+  font-size: 0.82rem;
+  color: #64748b;
+}
+.btn-emerald-add {
+  background: #059669;
+  color: #ffffff;
+  font-weight: 700;
+  font-size: 0.88rem;
+  padding: 8px 18px;
+  border-radius: 6px;
+  border: none;
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  box-shadow: 0 1px 3px rgba(5,150,105,0.25);
+  cursor: pointer;
+  transition: all 0.15s ease;
+}
+.btn-emerald-add:hover {
+  background: #047857;
+  color: #ffffff;
+  box-shadow: 0 3px 8px rgba(5,150,105,0.35);
+}
+.btn-emerald-save {
+  background: #059669;
+  color: #ffffff;
+  font-weight: 700;
+  font-size: 1rem;
+  width: 100%;
+  padding: 12px;
+  border-radius: 6px;
+  border: none;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  cursor: pointer;
+  box-shadow: 0 2px 5px rgba(5,150,105,0.25);
+  transition: all 0.15s ease;
+}
+.btn-emerald-save:hover {
+  background: #047857;
+  color: #ffffff;
+  box-shadow: 0 4px 12px rgba(5,150,105,0.35);
+}
+.fk-consign-table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 0.88rem;
+}
+.fk-consign-table thead tr {
+  background: #f8fafc;
+  color: #334155;
+  border-top: 1px solid #e2e8f0;
+  border-bottom: 1px solid #e2e8f0;
+}
+.fk-consign-table th {
+  padding: 11px 12px;
+  font-size: 0.74rem;
+  font-weight: 700;
+  text-transform: uppercase;
+  letter-spacing: 0.03em;
+  color: #475569;
+}
+.fk-consign-table td {
+  padding: 10px 12px;
+  vertical-align: middle;
+  border-bottom: 1px solid #f1f5f9;
+}
+.stock-avail-chip {
+  display: inline-block;
+  padding: 3px 8px;
+  border-radius: 6px;
+  font-weight: 700;
+  font-size: 0.78rem;
+  border: 1px solid #a7f3d0;
+  background: #ecfdf5;
+  color: #047857;
+}
+.stock-avail-chip.out {
+  border-color: #fecaca;
+  background: #fef2f2;
+  color: #b91c1c;
+}
+.sku-badge {
+  background: #f1f5f9;
+  color: #334155;
+  border: 1px solid #cbd5e1;
+  padding: 1px 6px;
+  border-radius: 4px;
+  font-family: monospace;
+  font-size: 0.75rem;
+}
+
+/* Category Selector Tabs inside Modal */
+.material-cat-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(95px, 1fr));
+  gap: 8px;
+  margin-bottom: 20px;
+}
+.mat-cat-tab {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 4px;
+  padding: 10px 6px;
+  border: 1.5px solid #e2e8f0;
+  border-radius: 10px;
+  background: #ffffff;
+  color: #334155;
+  cursor: pointer;
+  transition: all 0.18s ease;
+  user-select: none;
+  text-align: center;
+}
+.mat-cat-tab:hover {
+  border-color: #2563eb;
+  background: #f8faff;
+  transform: translateY(-1px);
+}
+.mat-cat-tab.active {
+  border-color: #2563eb;
+  background: #eff6ff;
+  color: #1d4ed8;
+  box-shadow: 0 0 0 2px rgba(37,99,235,0.2);
+}
+.mat-pill {
+  cursor: pointer;
+  background: #f1f5f9;
+  color: #334155;
+  border: 1px solid #cbd5e1;
+  padding: 4px 10px;
+  border-radius: 6px;
+  font-size: 0.78rem;
+  font-weight: 500;
+  transition: all 0.15s ease;
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  user-select: none;
+}
+.mat-pill:hover {
+  background: #e2e8f0;
+  border-color: #94a3b8;
+  color: #0f172a;
+}
+.mat-pill.active {
+  background: #2563eb;
+  color: #ffffff;
+  border-color: #1d4ed8;
+  font-weight: 600;
+}
+.color-swatch-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 4px 10px;
+  border-radius: 6px;
+  font-size: 0.78rem;
+  font-weight: 500;
+  border: 1px solid #cbd5e1;
+  background: #ffffff;
+  cursor: pointer;
+  transition: all 0.15s ease;
+  user-select: none;
+}
+.color-swatch-pill:hover {
+  background: #f8fafc;
+  border-color: #94a3b8;
+}
+.color-swatch-pill.active {
+  border-color: #2563eb;
+  background: #eff6ff;
+  font-weight: 700;
+  color: #1e40af;
+}
+.swatch-dot {
+  width: 12px;
+  height: 12px;
+  border-radius: 50%;
+  display: inline-block;
+  border: 1px solid rgba(0,0,0,0.2);
+}
+
+/* Modal Overlay & Container */
+.fk-modal-overlay {
+  position: fixed;
+  top: 0;
+  left: 0;
+  right: 0;
+  bottom: 0;
+  background: rgba(15, 23, 42, 0.65);
+  backdrop-filter: blur(4px);
+  z-index: 9999;
+  display: none;
+  align-items: center;
+  justify-content: center;
+  padding: 20px;
+  overflow-y: auto;
+}
+.fk-modal-overlay.active {
+  display: flex;
+}
+.fk-modal-dialog {
+  background: #ffffff;
+  border-radius: 12px;
+  box-shadow: 0 10px 25px rgba(0,0,0,0.15);
+  width: 100%;
+  max-width: 820px;
+  max-height: 90vh;
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+}
+.fk-modal-header {
+  padding: 16px 22px;
+  border-bottom: 1px solid #e2e8f0;
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+}
+.fk-modal-body {
+  padding: 20px 22px;
+  overflow-y: auto;
+  flex: 1;
+}
+.fk-modal-footer {
+  padding: 14px 22px;
+  border-top: 1px solid #e2e8f0;
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  background: #f8fafc;
+}
+.bill-summary-row {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  padding: 8px 0;
+  border-bottom: 1px solid #f1f5f9;
+  font-size: 0.9rem;
+}
+.bill-summary-row.total {
+  border-top: 2px solid #cbd5e1;
+  border-bottom: none;
+  padding-top: 12px;
+  margin-top: 4px;
+  font-weight: 800;
+  font-size: 1.15rem;
+  color: #0f172a;
+}
+.bill-summary-row.total .amount {
+  color: #2563eb;
+  font-size: 1.35rem;
+}
+</style>
+
+<div class="page-header d-flex justify-between align-center mb-3">
+  <div>
+    <h1 class="page-title"><i class="fas fa-truck-loading text-success mr-2"></i>Receive Stock (Inward)</h1>
+    <p class="page-subtitle">Log incoming fabrics, buttons, rolls and trims from suppliers</p>
+  </div>
+  <div class="d-flex align-center gap-2">
+    <a href="<?= APP_URL ?>/admin/fashion-kingdom/stock.php" class="btn btn-outline-primary"><i class="fas fa-boxes mr-1"></i> View Stock</a>
+    <a href="<?= APP_URL ?>/admin/fashion-kingdom/index.php" class="btn btn-light"><i class="fas fa-arrow-left mr-1"></i> Home</a>
+  </div>
+</div>
+
+<?php if (!empty($errors)): ?>
+<div class="alert alert-danger mb-3">
+  <ul class="mb-0 pl-3">
+    <?php foreach ($errors as $err): ?>
+      <li><?= e($err) ?></li>
+    <?php endforeach; ?>
+  </ul>
+</div>
+<?php endif; ?>
+
+<form method="POST" id="purchaseForm" enctype="multipart/form-data" onsubmit="return validatePurchaseForm()">
+  <?= csrfField() ?>
+
+  <!-- ===================================================================== -->
+  <!-- TOP CARD: Materials / Fabrics in this Consignment (Screenshot 1 & 2)   -->
+  <!-- ===================================================================== -->
+  <div class="fk-consignment-card">
+    <div class="fk-consignment-header">
+      <div>
+        <div class="fk-consignment-title">
+          <i class="fas fa-boxes text-primary"></i> Materials / Fabrics in this Consignment
+        </div>
+        <div class="fk-consignment-subtitle">
+          Inward fabrics (meters), buttons, zips, hooks &amp; trims into stock
+        </div>
+      </div>
+      <div>
+        <button type="button" class="btn-emerald-add" onclick="openAddMaterialModal()">
+          <i class="fas fa-plus"></i> + Add Material
+        </button>
+      </div>
+    </div>
+
+    <!-- Consignment Items Table -->
+    <div class="table-wrapper" style="overflow-x:auto">
+      <table class="fk-consign-table" id="consignmentTable">
+        <thead>
+          <tr>
+            <th style="min-width:240px">Material &amp; SKU</th>
+            <th style="width:150px">Category / Spec</th>
+            <th style="width:130px" class="text-center">Available Stock</th>
+            <th style="width:120px" class="text-center">Qty (Meters/Units)</th>
+            <th style="width:130px" class="text-right">Price / Unit (₹)</th>
+            <th style="width:90px" class="text-right">GST %</th>
+            <th style="width:100px" class="text-right">GST (₹)</th>
+            <th style="width:110px" class="text-right">Price+GST</th>
+            <th style="width:120px" class="text-right">Total (₹)</th>
+            <th style="width:50px" class="text-center">Action</th>
+          </tr>
+        </thead>
+        <tbody id="purchaseBody">
+          <tr id="emptyRow">
+            <td colspan="10" class="text-center text-muted" style="padding:48px 20px">
+              <i class="fas fa-scroll" style="font-size:2.6rem;opacity:0.25;display:block;margin-bottom:12px"></i>
+              <h5 style="color:#64748b;font-weight:600;margin-bottom:4px">No materials added to this consignment yet</h5>
+              <p style="font-size:0.85rem;margin-bottom:0">Click <strong style="cursor:pointer;color:#059669" onclick="openAddMaterialModal()">+ Add Material</strong> above or search directory to add cloth, buttons, zips, hooks and trims.</p>
+            </td>
+          </tr>
+        </tbody>
+      </table>
+    </div>
+  </div>
+
+  <!-- ===================================================================== -->
+  <!-- BOTTOM SECTION: Stock Entry / Supplier Purchase (Screenshot 1 & 2)    -->
+  <!-- ===================================================================== -->
+  <div style="margin-top:28px">
+    <div style="margin-bottom:14px">
+      <h2 style="font-size:1.18rem;font-weight:700;color:#1e293b;margin-bottom:4px;display:flex;align-items:center">
+        <i class="fas fa-truck-loading text-primary" style="margin-right:10px"></i>Stock Entry / Supplier Purchase
+      </h2>
+      <p style="color:#64748b;font-size:0.85rem;margin:0">Log incoming fabric, uniform materials &amp; supplies from wholesalers/mills</p>
+    </div>
+
+    <div style="display:grid;grid-template-columns:repeat(auto-fit, minmax(320px, 1fr));gap:20px;align-items:start">
+      
+      <!-- Left Card: Supplier & Invoice Details -->
+      <div class="card p-4">
+        <div style="display:flex;align-items:center;gap:8px;font-weight:700;font-size:0.95rem;color:#0f172a;margin-bottom:16px;border-bottom:1px solid #f1f5f9;padding-bottom:12px">
+          <i class="fas fa-file-invoice text-primary"></i> Supplier &amp; Invoice Details
+        </div>
+        
+        <div class="form-row" style="display:grid;grid-template-columns:repeat(auto-fit, minmax(220px, 1fr));gap:16px;margin-bottom:16px">
+          <div class="form-group mb-0">
+            <label class="form-label" style="font-weight:600">Purchase / Inward Date <span class="text-danger">*</span></label>
+            <input type="date" name="purchase_date" class="form-control" value="<?= date('Y-m-d') ?>" required>
+          </div>
+          <div class="form-group mb-0">
+            <label class="form-label" style="font-weight:600">Supplier Name <span class="text-danger">*</span></label>
+            <input type="text" name="supplier_name" class="form-control" placeholder="e.g. Raymond Mills, Arvind Textiles..." list="supplierList" value="<?= e($_POST['supplier_name'] ?? '') ?>" required>
+            <datalist id="supplierList">
+              <?php foreach ($suppliers as $s): ?>
+                <option value="<?= e($s['name']) ?>">
+              <?php endforeach; ?>
+            </datalist>
+          </div>
+        </div>
+
+        <div class="form-row" style="display:grid;grid-template-columns:repeat(auto-fit, minmax(220px, 1fr));gap:16px">
+          <div class="form-group mb-0">
+            <label class="form-label" style="font-weight:600">Supplier Invoice No <span class="text-danger">*</span></label>
+            <input type="text" name="supplier_invoice_no" class="form-control" placeholder="e.g. TEX-2026-8842 / INV-9901" value="<?= e($_POST['supplier_invoice_no'] ?? '') ?>" required>
+            <small class="text-muted" style="display:block;margin-top:4px">Exact bill number from the supplier for tax / ITC reconciliation</small>
+          </div>
+          <div class="form-group mb-0">
+            <label class="form-label" style="font-weight:600">Order Reference / Outfit Purpose</label>
+            <input type="text" name="notes" class="form-control" placeholder="e.g. Uniform batch - 20 sets for St. Joseph" value="<?= e($_POST['notes'] ?? '') ?>">
+            <small class="text-muted" style="display:block;margin-top:4px">Notes on customer order or project requirements</small>
+          </div>
+        </div>
+      </div>
+
+      <!-- Right Card: Inward Summary -->
+      <div class="card p-4">
+        <div style="display:flex;align-items:center;gap:8px;font-weight:700;font-size:0.95rem;color:#0f172a;margin-bottom:16px;border-bottom:1px solid #f1f5f9;padding-bottom:12px">
+          <i class="fas fa-calculator text-primary"></i> Inward Summary
+        </div>
+
+        <div class="bill-summary">
+          <div class="bill-summary-row">
+            <span class="text-muted">Total Materials</span>
+            <span id="summaryItems" style="font-weight:600">0</span>
+          </div>
+          <div class="bill-summary-row">
+            <span class="text-muted">Total Qty (Meters/Units)</span>
+            <span id="summaryQty" style="font-weight:700">0</span>
+          </div>
+          <div class="bill-summary-row">
+            <span class="text-muted">Subtotal (excl. GST)</span>
+            <span id="summarySubtotal" style="font-weight:600">₹0.00</span>
+          </div>
+          <div class="bill-summary-row">
+            <span class="text-muted">Total GST Amount</span>
+            <span id="summaryGst" class="text-muted" style="font-weight:600">₹0.00</span>
+          </div>
+          <div class="bill-summary-row total">
+            <span>Total Inward Amount</span>
+            <span class="amount" id="summaryTotal">₹0.00</span>
+          </div>
+        </div>
+
+        <button type="submit" id="savePurchaseBtn" class="btn-emerald-save mt-3">
+          <i class="fas fa-save"></i> Save Stock Entry
+        </button>
+      </div>
+
+    </div>
+  </div>
+</form>
+
+<!-- ======================================================================= -->
+<!-- DYNAMIC ADD MATERIAL MODAL (Screenshot 3)                               -->
+<!-- ======================================================================= -->
+<div class="fk-modal-overlay" id="addMaterialModal">
+  <div class="fk-modal-dialog">
+    <div class="fk-modal-header">
+      <span style="font-size:1.02rem;font-weight:700;color:#0f172a;display:flex;align-items:center;gap:8px">
+        <i class="fas fa-layer-group text-primary"></i> Add Raw Material to Stock Consignment
+      </span>
+      <button type="button" class="btn-close" onclick="closeAddMaterialModal()" style="background:none;border:none;font-size:1.4rem;cursor:pointer;color:#64748b">&times;</button>
+    </div>
+
+    <div class="fk-modal-body">
+      <p class="text-muted text-sm" style="margin-bottom:14px">
+        Select the raw material type below to dynamically configure meters, types, colors, and stock rates.
+      </p>
+
+      <!-- Category Selector Tabs (Screenshot 3) -->
+      <div class="material-cat-grid">
+        <div class="mat-cat-tab active" id="tab_cloth" onclick="switchMaterialCategory('cloth')">
+          <span style="font-size:1.25rem">🧵</span>
+          <span style="font-weight:700;font-size:0.8rem">Cloth / Fabric</span>
+          <span style="font-size:0.68rem;color:#64748b">Meters</span>
+        </div>
+        <div class="mat-cat-tab" id="tab_buttons" onclick="switchMaterialCategory('buttons')">
+          <span style="font-size:1.25rem">🔘</span>
+          <span style="font-weight:700;font-size:0.8rem">Buttons</span>
+          <span style="font-size:0.68rem;color:#64748b">Pkts (~200/pkt)</span>
+        </div>
+        <div class="mat-cat-tab" id="tab_collar_canvas" onclick="switchMaterialCategory('collar_canvas')">
+          <span style="font-size:1.25rem">👔</span>
+          <span style="font-weight:700;font-size:0.8rem">Collar Canvas</span>
+          <span style="font-size:0.68rem;color:#64748b">Pkts (~15/pkt)</span>
+        </div>
+        <div class="mat-cat-tab" id="tab_waist_canvas" onclick="switchMaterialCategory('waist_canvas')">
+          <span style="font-size:1.25rem">👖</span>
+          <span style="font-weight:700;font-size:0.8rem">Waist Canvas</span>
+          <span style="font-size:0.68rem;color:#64748b">Rolls / Pkts</span>
+        </div>
+        <div class="mat-cat-tab" id="tab_zipper" onclick="switchMaterialCategory('zipper')">
+          <span style="font-size:1.25rem">🤐</span>
+          <span style="font-weight:700;font-size:0.8rem">Zipper</span>
+          <span style="font-size:0.68rem;color:#64748b">Pkts (~100/pkt)</span>
+        </div>
+        <div class="mat-cat-tab" id="tab_hook" onclick="switchMaterialCategory('hook')">
+          <span style="font-size:1.25rem">🪝</span>
+          <span style="font-weight:700;font-size:0.8rem">Waist Hook</span>
+          <span style="font-size:0.68rem;color:#64748b">Pkts (~200/pkt)</span>
+        </div>
+        <div class="mat-cat-tab" id="tab_other" onclick="switchMaterialCategory('other')">
+          <span style="font-size:1.25rem">📦</span>
+          <span style="font-weight:700;font-size:0.8rem">Other / Trims</span>
+          <span style="font-size:0.68rem;color:#64748b">Custom Unit</span>
+        </div>
+      </div>
+
+      <!-- ================= 1. CLOTH / FABRIC SECTION ================= -->
+      <div id="dm_sec_cloth" class="dm-category-panel">
+        <div class="form-row" style="display:grid;grid-template-columns:repeat(auto-fit, minmax(260px, 1fr));gap:16px;margin-bottom:16px">
+          <div class="form-group mb-0">
+            <label class="form-label" style="font-weight:600">Type of Cloth / Fabric <span class="text-danger">*</span></label>
+            <input type="text" id="dm_cloth_type" class="form-control" placeholder="e.g. Cotton, Linen, Poly-Viscose Twill..." value="Cotton" oninput="updateDynamicMaterialPreview()">
+            <div style="display:flex;gap:5px;flex-wrap:wrap;margin-top:8px">
+              <span class="mat-pill active" onclick="setClothType('Cotton', this)">Cotton</span>
+              <span class="mat-pill" onclick="setClothType('Linen', this)">Linen</span>
+              <span class="mat-pill" onclick="setClothType('Poly-Viscose Twill', this)">Poly-Viscose Twill</span>
+              <span class="mat-pill" onclick="setClothType('Poplin', this)">Poplin</span>
+              <span class="mat-pill" onclick="setClothType('Oxford Cotton', this)">Oxford</span>
+              <span class="mat-pill" onclick="setClothType('Suiting Fabric', this)">Suiting</span>
+              <span class="mat-pill" onclick="setClothType('Denim', this)">Denim</span>
+            </div>
+          </div>
+          <div class="form-group mb-0">
+            <label class="form-label" style="font-weight:600">Color / Shade <span class="text-danger">*</span></label>
+            <input type="text" id="dm_cloth_color" class="form-control" placeholder="e.g. Navy Blue, Sky Blue, White..." value="Navy Blue" oninput="updateDynamicMaterialPreview()">
+            <div style="display:flex;gap:6px;flex-wrap:wrap;margin-top:8px">
+              <span class="color-swatch-pill active" onclick="setClothColor('Navy Blue', this)"><span class="swatch-dot" style="background:#1e3a8a"></span>Navy Blue</span>
+              <span class="color-swatch-pill" onclick="setClothColor('Sky Blue', this)"><span class="swatch-dot" style="background:#0ea5e9"></span>Sky Blue</span>
+              <span class="color-swatch-pill" onclick="setClothColor('White', this)"><span class="swatch-dot" style="background:#ffffff;border-color:#cbd5e1"></span>White</span>
+              <span class="color-swatch-pill" onclick="setClothColor('Jet Black', this)"><span class="swatch-dot" style="background:#0f172a"></span>Jet Black</span>
+              <span class="color-swatch-pill" onclick="setClothColor('Charcoal Grey', this)"><span class="swatch-dot" style="background:#475569"></span>Charcoal</span>
+              <span class="color-swatch-pill" onclick="setClothColor('Beige / Khaki', this)"><span class="swatch-dot" style="background:#d4b996"></span>Beige</span>
+              <span class="color-swatch-pill" onclick="setClothColor('Olive Green', this)"><span class="swatch-dot" style="background:#4d7c0f"></span>Olive</span>
+              <span class="color-swatch-pill" onclick="setClothColor('Maroon', this)"><span class="swatch-dot" style="background:#831843"></span>Maroon</span>
+            </div>
+          </div>
+        </div>
+
+        <div class="form-row" style="display:grid;grid-template-columns:repeat(auto-fit, minmax(200px, 1fr));gap:16px;margin-bottom:14px">
+          <div class="form-group mb-0">
+            <label class="form-label" style="font-weight:600">Pattern / Weave</label>
+            <select id="dm_cloth_pattern" class="form-select" onchange="updateDynamicMaterialPreview()">
+              <option value="Plain / Solid" selected>Plain / Solid</option>
+              <option value="Twill Weave">Twill Weave</option>
+              <option value="Striped">Striped</option>
+              <option value="Checked">Checked</option>
+              <option value="Self Texture">Self Texture</option>
+              <option value="Dobby">Dobby</option>
+            </select>
+          </div>
+          <div class="form-group mb-0">
+            <label class="form-label" style="font-weight:600">Quantity (Meters) <span class="text-danger">*</span></label>
+            <input type="number" id="dm_cloth_qty" class="form-control text-center" min="1" step="1" value="200" style="font-weight:700" oninput="updateDynamicMaterialPreview()" required>
+          </div>
+          <div class="form-group mb-0">
+            <label class="form-label" style="font-weight:600">Price / Meter (₹) <span class="text-danger">*</span></label>
+            <input type="number" id="dm_cloth_price" class="form-control text-right" min="0" step="0.01" value="160.00" oninput="updateDynamicMaterialPreview()" required>
+          </div>
+        </div>
+
+        <!-- Tailoring Cut Note -->
+        <div style="background:#eff6ff;border:1px solid #bfdbfe;border-radius:8px;padding:10px 14px;font-size:0.82rem;color:#1e40af;display:flex;align-items:center;gap:10px">
+          <i class="fas fa-scissors" style="font-size:1.15rem;flex-shrink:0;color:#2563eb"></i>
+          <div><strong>Tailoring Cut Rule:</strong> Collar, cuffs, waistband, and pockets are cut from this same cloth during tailoring. No separate entry required!</div>
+        </div>
+      </div>
+
+      <!-- ================= 2. BUTTONS SECTION ================= -->
+      <div id="dm_sec_buttons" class="dm-category-panel" style="display:none">
+        <div class="form-row" style="display:grid;grid-template-columns:repeat(auto-fit, minmax(260px, 1fr));gap:16px;margin-bottom:16px">
+          <div class="form-group mb-0">
+            <label class="form-label" style="font-weight:600">Button Type / Garment Use <span class="text-danger">*</span></label>
+            <input type="text" id="dm_button_type" class="form-control" placeholder="e.g. Shirt Placket Buttons..." value="Shirt Placket Buttons" oninput="updateDynamicMaterialPreview()">
+            <div style="display:flex;gap:5px;flex-wrap:wrap;margin-top:8px">
+              <span class="mat-pill active" onclick="setButtonType('Shirt Placket Buttons', this)">Shirt Placket Buttons</span>
+              <span class="mat-pill" onclick="setButtonType('Trouser Horn Buttons', this)">Trouser Horn Buttons</span>
+              <span class="mat-pill" onclick="setButtonType('Blazer / Suit Buttons', this)">Blazer Buttons</span>
+              <span class="mat-pill" onclick="setButtonType('Mother of Pearl (MOP)', this)">MOP</span>
+              <span class="mat-pill" onclick="setButtonType('Casual 4-Hole Buttons', this)">Casual 4-Hole</span>
+            </div>
+          </div>
+          <div class="form-group mb-0">
+            <label class="form-label" style="font-weight:600">Color / Finish <span class="text-danger">*</span></label>
+            <input type="text" id="dm_button_color" class="form-control" placeholder="e.g. Pearl White, Navy Blue..." value="Pearl White" oninput="updateDynamicMaterialPreview()">
+            <div style="display:flex;gap:5px;flex-wrap:wrap;margin-top:8px">
+              <span class="mat-pill active" onclick="setButtonColor('Pearl White', this)">Pearl White</span>
+              <span class="mat-pill" onclick="setButtonColor('Navy Blue', this)">Navy Blue</span>
+              <span class="mat-pill" onclick="setButtonColor('Smoke Grey', this)">Smoke Grey</span>
+              <span class="mat-pill" onclick="setButtonColor('Jet Black', this)">Jet Black</span>
+              <span class="mat-pill" onclick="setButtonColor('Wooden Finish', this)">Wooden</span>
+              <span class="mat-pill" onclick="setButtonColor('Brass / Gold', this)">Brass</span>
+            </div>
+          </div>
+        </div>
+
+        <div style="background:#f8fafc;border:1px solid #e2e8f0;border-radius:8px;padding:12px 14px;margin-bottom:16px">
+          <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:8px">
+            <span style="font-size:0.85rem;font-weight:700;color:#1e293b"><i class="fas fa-boxes text-primary"></i> Packaging &amp; Packet Calculator</span>
+            <span class="badge" style="background:#e0f2fe;color:#0369a1;font-size:0.75rem">~200 pcs / packet</span>
+          </div>
+          <div class="form-row" style="display:grid;grid-template-columns:repeat(auto-fit, minmax(180px, 1fr));gap:12px">
+            <div class="form-group mb-0">
+              <label class="form-label text-xs">Number of Packets <span class="text-danger">*</span></label>
+              <input type="number" id="dm_btn_packets" class="form-control text-center" min="1" step="1" value="10" oninput="calcButtonPacketQty()">
+            </div>
+            <div class="form-group mb-0">
+              <label class="form-label text-xs">Pieces per Packet</label>
+              <input type="number" id="dm_btn_per_pkt" class="form-control text-center" min="1" step="1" value="200" oninput="calcButtonPacketQty()">
+            </div>
+            <div class="form-group mb-0">
+              <label class="form-label text-xs">Price per Packet (₹)</label>
+              <input type="number" id="dm_btn_price_pkt" class="form-control text-right" min="0" step="1" value="300.00" oninput="calcButtonPacketQty()">
+            </div>
+          </div>
+          <div style="display:flex;justify-content:space-between;align-items:center;margin-top:8px;padding-top:8px;border-top:1px dashed #cbd5e1">
+            <span style="font-size:0.82rem;color:#475569">Total Inward: <strong id="btn_calc_summary" style="color:#059669;font-size:0.95rem">10 Packets × 200 = 2,000 Pieces</strong></span>
+            <span style="font-size:0.82rem;color:#64748b" id="btn_calc_unit_rate">Effective: ₹1.50 / piece</span>
+          </div>
+        </div>
+
+        <div class="form-row" style="display:grid;grid-template-columns:repeat(auto-fit, minmax(200px, 1fr));gap:16px">
+          <div class="form-group mb-0">
+            <label class="form-label" style="font-weight:600">Button Size (Ligne)</label>
+            <select id="dm_button_size" class="form-select" onchange="updateDynamicMaterialPreview()">
+              <option value="18L (11.5mm) - Shirt Front Placket" selected>18L (11.5mm) - Shirt Front</option>
+              <option value="14L (9mm) - Shirt Collar &amp; Cuffs">14L (9mm) - Shirt Collar</option>
+              <option value="24L (15mm) - Trouser Waist">24L (15mm) - Trouser Waist</option>
+              <option value="32L (20mm) - Blazer / Jacket Front">32L (20mm) - Blazer Front</option>
+            </select>
+          </div>
+          <div class="form-group mb-0">
+            <label class="form-label" style="font-weight:600">Total Quantity (Pieces) <span class="text-danger">*</span></label>
+            <input type="number" id="dm_button_qty" class="form-control text-center" min="1" step="1" value="2000" style="font-weight:700" oninput="updateDynamicMaterialPreview()" required>
+          </div>
+          <div class="form-group mb-0">
+            <label class="form-label" style="font-weight:600">Price / Piece (₹) <span class="text-danger">*</span></label>
+            <input type="number" id="dm_button_price" class="form-control text-right" min="0" step="0.01" value="1.50" oninput="updateDynamicMaterialPreview()" required>
+          </div>
+        </div>
+      </div>
+
+      <!-- ================= 3. COLLAR CANVAS SECTION ================= -->
+      <div id="dm_sec_collar_canvas" class="dm-category-panel" style="display:none">
+        <div class="form-row" style="display:grid;grid-template-columns:repeat(auto-fit, minmax(260px, 1fr));gap:16px;margin-bottom:16px">
+          <div class="form-group mb-0">
+            <label class="form-label" style="font-weight:600">Collar Canvas / Fusing Type <span class="text-danger">*</span></label>
+            <input type="text" id="dm_cc_type" class="form-control" value="Shirt Collar Canvas (Pre-cut)" oninput="updateDynamicMaterialPreview()">
+            <div style="display:flex;gap:5px;flex-wrap:wrap;margin-top:8px">
+              <span class="mat-pill active" onclick="setCcType('Shirt Collar Canvas (Pre-cut)', this)">Standard Pre-cut</span>
+              <span class="mat-pill" onclick="setCcType('Heavy Stiff Collar Canvas', this)">Heavy Stiff</span>
+              <span class="mat-pill" onclick="setCcType('Soft Wash Collar Canvas', this)">Soft Wash</span>
+              <span class="mat-pill" onclick="setCcType('Collar + Cuff Fusing Kit', this)">Collar &amp; Cuff Kit</span>
+            </div>
+          </div>
+          <div class="form-group mb-0">
+            <label class="form-label" style="font-weight:600">Fusing Grade / Finish</label>
+            <input type="text" id="dm_cc_grade" class="form-control" value="Fusing Grade-A White" oninput="updateDynamicMaterialPreview()">
+            <div style="display:flex;gap:5px;flex-wrap:wrap;margin-top:8px">
+              <span class="mat-pill active" onclick="setCcGrade('Fusing Grade-A White', this)">Grade-A White</span>
+              <span class="mat-pill" onclick="setCcGrade('Micro-Dot Coated', this)">Micro-Dot</span>
+              <span class="mat-pill" onclick="setCcGrade('Double Sided Fusing', this)">Double Sided</span>
+            </div>
+          </div>
+        </div>
+
+        <div style="background:#f8fafc;border:1px solid #e2e8f0;border-radius:8px;padding:12px 14px;margin-bottom:14px">
+          <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:8px">
+            <span style="font-size:0.85rem;font-weight:700;color:#1e293b"><i class="fas fa-box-open text-primary"></i> Packaging (~15 pieces per packet)</span>
+            <span class="badge" style="background:#e0f2fe;color:#0369a1;font-size:0.75rem">Shirt Collar Cut Piece</span>
+          </div>
+          <div class="form-row" style="display:grid;grid-template-columns:repeat(auto-fit, minmax(180px, 1fr));gap:12px">
+            <div class="form-group mb-0">
+              <label class="form-label text-xs">Number of Packets <span class="text-danger">*</span></label>
+              <input type="number" id="dm_cc_packets" class="form-control text-center" min="1" step="1" value="10" oninput="calcCollarCanvasQty()">
+            </div>
+            <div class="form-group mb-0">
+              <label class="form-label text-xs">Pieces per Packet</label>
+              <input type="number" id="dm_cc_per_pkt" class="form-control text-center" min="1" step="1" value="15" oninput="calcCollarCanvasQty()">
+            </div>
+            <div class="form-group mb-0">
+              <label class="form-label text-xs">Price per Packet (₹)</label>
+              <input type="number" id="dm_cc_price_pkt" class="form-control text-right" min="0" step="0.5" value="45.00" oninput="calcCollarCanvasQty()">
+            </div>
+          </div>
+          <div style="display:flex;justify-content:space-between;align-items:center;margin-top:8px;padding-top:8px;border-top:1px dashed #cbd5e1">
+            <span style="font-size:0.82rem;color:#475569">Total Inward: <strong id="cc_calc_summary" style="color:#059669;font-size:0.95rem">10 Packets × 15 = 150 Pieces</strong></span>
+            <span style="font-size:0.82rem;color:#64748b" id="cc_calc_unit_rate">Effective: ₹3.00 / piece</span>
+          </div>
+        </div>
+
+        <div style="background:#f0fdf4;border:1px solid #bbf7d0;border-radius:8px;padding:10px 14px;font-size:0.82rem;color:#166534;display:flex;align-items:center;gap:10px">
+          <i class="fas fa-info-circle" style="font-size:1.15rem;flex-shrink:0;color:#16a34a"></i>
+          <div><strong>Tailoring Usage:</strong> Each shirt requires exactly 1 collar canvas fusing piece. 10 packets (150 pcs) allows production of 150 shirts.</div>
+        </div>
+      </div>
+
+      <!-- ================= 4. PANT WAIST CANVAS SECTION ================= -->
+      <div id="dm_sec_waist_canvas" class="dm-category-panel" style="display:none">
+        <div class="form-row" style="display:grid;grid-template-columns:repeat(auto-fit, minmax(260px, 1fr));gap:16px;margin-bottom:16px">
+          <div class="form-group mb-0">
+            <label class="form-label" style="font-weight:600">Canvas / Roll Type <span class="text-danger">*</span></label>
+            <input type="text" id="dm_wc_type" class="form-control" value="Pant Waist Canvas (Roll)" oninput="updateDynamicMaterialPreview()">
+            <div style="display:flex;gap:5px;flex-wrap:wrap;margin-top:8px">
+              <span class="mat-pill active" onclick="setWcType('Pant Waist Canvas (Roll)', this)">Waistband Roll (3.5cm)</span>
+              <span class="mat-pill" onclick="setWcType('Trouser Buckram Canvas Roll', this)">Buckram Canvas</span>
+              <span class="mat-pill" onclick="setWcType('Heavy Grip Waistband Roll', this)">Heavy Grip Roll</span>
+              <span class="mat-pill" onclick="setWcType('Pre-slit Elasticated Waist Roll', this)">Elasticated Roll</span>
+            </div>
+          </div>
+          <div class="form-group mb-0">
+            <label class="form-label" style="font-weight:600">Width / Specification</label>
+            <select id="dm_wc_width" class="form-select" onchange="updateDynamicMaterialPreview()">
+              <option value="1.5 Inch (3.8 cm) - Standard Trouser" selected>1.5 Inch (3.8 cm) - Standard Trouser</option>
+              <option value="1.25 Inch (3.2 cm) - Slim Pant">1.25 Inch (3.2 cm) - Slim Pant</option>
+              <option value="2.0 Inch (5.0 cm) - Security / Heavy Duty">2.0 Inch (5.0 cm) - Security Duty Pant</option>
+            </select>
+          </div>
+        </div>
+
+        <div style="background:#f8fafc;border:1px solid #e2e8f0;border-radius:8px;padding:12px 14px;margin-bottom:14px">
+          <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:8px">
+            <span style="font-size:0.85rem;font-weight:700;color:#1e293b"><i class="fas fa-tape text-primary"></i> Roll / Packet Entry (~30 to 50 meters per roll)</span>
+            <span class="badge" style="background:#fef3c7;color:#92400e;font-size:0.75rem">Pant Waistband Fusing</span>
+          </div>
+          <div class="form-row" style="display:grid;grid-template-columns:repeat(auto-fit, minmax(180px, 1fr));gap:12px">
+            <div class="form-group mb-0">
+              <label class="form-label text-xs">Number of Rolls / Packets <span class="text-danger">*</span></label>
+              <input type="number" id="dm_wc_rolls" class="form-control text-center" min="1" step="1" value="5" oninput="calcWaistCanvasQty()">
+            </div>
+            <div class="form-group mb-0">
+              <label class="form-label text-xs">Meters per Roll / Packet</label>
+              <input type="number" id="dm_wc_per_roll" class="form-control text-center" min="1" step="1" value="30" oninput="calcWaistCanvasQty()">
+            </div>
+            <div class="form-group mb-0">
+              <label class="form-label text-xs">Price per Roll (₹)</label>
+              <input type="number" id="dm_wc_price_roll" class="form-control text-right" min="0" step="1" value="150.00" oninput="calcWaistCanvasQty()">
+            </div>
+          </div>
+          <div style="display:flex;justify-content:space-between;align-items:center;margin-top:8px;padding-top:8px;border-top:1px dashed #cbd5e1">
+            <span style="font-size:0.82rem;color:#475569">Total Inward: <strong id="wc_calc_summary" style="color:#059669;font-size:0.95rem">5 Rolls × 30m = 150 Meters</strong></span>
+            <span style="font-size:0.82rem;color:#64748b" id="wc_calc_unit_rate">Effective: ₹5.00 / meter</span>
+          </div>
+        </div>
+
+        <div style="background:#eff6ff;border:1px solid #bfdbfe;border-radius:8px;padding:10px 14px;font-size:0.82rem;color:#1e40af;display:flex;align-items:center;gap:10px">
+          <i class="fas fa-scissors" style="font-size:1.15rem;flex-shrink:0;color:#2563eb"></i>
+          <div><strong>Tailoring Usage:</strong> Each pant waistband takes approx 1.0 to 1.1 meters of waist canvas roll. 150 meters will cover ~140-150 trousers.</div>
+        </div>
+      </div>
+
+      <!-- ================= 5. ZIPPER SECTION ================= -->
+      <div id="dm_sec_zipper" class="dm-category-panel" style="display:none">
+        <div class="form-row" style="display:grid;grid-template-columns:repeat(auto-fit, minmax(220px, 1fr));gap:16px;margin-bottom:16px">
+          <div class="form-group mb-0">
+            <label class="form-label" style="font-weight:600">Zip Type <span class="text-danger">*</span></label>
+            <input type="text" id="dm_zip_type" class="form-control" placeholder="e.g. Pant Metal Zip..." value="Pant Metal Zip" oninput="updateDynamicMaterialPreview()">
+            <div style="display:flex;gap:5px;flex-wrap:wrap;margin-top:8px">
+              <span class="mat-pill active" onclick="setZipType('Pant Metal Zip (Brass)', this)">Metal (Brass)</span>
+              <span class="mat-pill" onclick="setZipType('Pant Metal Zip (Aluminium)', this)">Aluminium</span>
+              <span class="mat-pill" onclick="setZipType('Nylon Coil Zip (CFC)', this)">Nylon Coil</span>
+              <span class="mat-pill" onclick="setZipType('Invisible Dress Zip', this)">Invisible Zip</span>
+            </div>
+          </div>
+          <div class="form-group mb-0">
+            <label class="form-label" style="font-weight:600">Length / Size</label>
+            <select id="dm_zip_length" class="form-select" onchange="updateDynamicMaterialPreview()">
+              <option value="7 Inch (18 cm) - Standard Trouser" selected>7 Inch (Standard Trouser)</option>
+              <option value="8 Inch (20 cm) - Heavy Pant">8 Inch (Heavy Pant)</option>
+              <option value="6 Inch (15 cm) - Small Trouser">6 Inch (Small)</option>
+              <option value="9 Inch (23 cm) - Apron / Kurta">9 Inch (Long)</option>
+            </select>
+          </div>
+          <div class="form-group mb-0">
+            <label class="form-label" style="font-weight:600">Tape Color <span class="text-danger">*</span></label>
+            <input type="text" id="dm_zip_color" class="form-control" value="Navy Blue" oninput="updateDynamicMaterialPreview()">
+            <div style="display:flex;gap:5px;flex-wrap:wrap;margin-top:8px">
+              <span class="mat-pill active" onclick="setZipColor('Navy Blue', this)">Navy Blue</span>
+              <span class="mat-pill" onclick="setZipColor('Jet Black', this)">Jet Black</span>
+              <span class="mat-pill" onclick="setZipColor('Dark Brown', this)">Dark Brown</span>
+              <span class="mat-pill" onclick="setZipColor('Beige / Khaki', this)">Beige</span>
+            </div>
+          </div>
+        </div>
+
+        <div style="background:#f8fafc;border:1px solid #e2e8f0;border-radius:8px;padding:12px 14px;margin-bottom:14px">
+          <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:8px">
+            <span style="font-size:0.85rem;font-weight:700;color:#1e293b"><i class="fas fa-boxes text-primary"></i> Packaging &amp; Packet Calculator</span>
+            <span class="badge" style="background:#e0f2fe;color:#0369a1;font-size:0.75rem">~100 pcs / packet</span>
+          </div>
+          <div class="form-row" style="display:grid;grid-template-columns:repeat(auto-fit, minmax(180px, 1fr));gap:12px">
+            <div class="form-group mb-0">
+              <label class="form-label text-xs">Number of Packets <span class="text-danger">*</span></label>
+              <input type="number" id="dm_zip_packets" class="form-control text-center" min="1" step="1" value="1" oninput="calcZipPacketQty()">
+            </div>
+            <div class="form-group mb-0">
+              <label class="form-label text-xs">Pieces per Packet</label>
+              <input type="number" id="dm_zip_per_pkt" class="form-control text-center" min="1" step="1" value="100" oninput="calcZipPacketQty()">
+            </div>
+            <div class="form-group mb-0">
+              <label class="form-label text-xs">Price per Packet (₹)</label>
+              <input type="number" id="dm_zip_price_pkt" class="form-control text-right" min="0" step="1" value="850.00" oninput="calcZipPacketQty()">
+            </div>
+          </div>
+          <div style="display:flex;justify-content:space-between;align-items:center;margin-top:8px;padding-top:8px;border-top:1px dashed #cbd5e1">
+            <span style="font-size:0.82rem;color:#475569">Total Inward: <strong id="zip_calc_summary" style="color:#059669;font-size:0.95rem">1 Packet × 100 = 100 Pieces</strong></span>
+            <span style="font-size:0.82rem;color:#64748b" id="zip_calc_unit_rate">Effective: ₹8.50 / piece</span>
+          </div>
+        </div>
+
+        <div class="form-row" style="display:grid;grid-template-columns:repeat(auto-fit, minmax(200px, 1fr));gap:16px">
+          <div class="form-group mb-0">
+            <label class="form-label" style="font-weight:600">Quantity (Pieces) <span class="text-danger">*</span></label>
+            <input type="number" id="dm_zip_qty" class="form-control text-center" min="1" step="1" value="100" style="font-weight:700" oninput="updateDynamicMaterialPreview()" required>
+          </div>
+          <div class="form-group mb-0">
+            <label class="form-label" style="font-weight:600">Price / Piece (₹) <span class="text-danger">*</span></label>
+            <input type="number" id="dm_zip_price" class="form-control text-right" min="0" step="0.01" value="8.50" oninput="updateDynamicMaterialPreview()" required>
+          </div>
+        </div>
+      </div>
+
+      <!-- ================= 6. WAIST HOOK SECTION ================= -->
+      <div id="dm_sec_hook" class="dm-category-panel" style="display:none">
+        <div class="form-row" style="display:grid;grid-template-columns:repeat(auto-fit, minmax(260px, 1fr));gap:16px;margin-bottom:16px">
+          <div class="form-group mb-0">
+            <label class="form-label" style="font-weight:600">Hook Type <span class="text-danger">*</span></label>
+            <input type="text" id="dm_hook_type" class="form-control" placeholder="e.g. Trouser Hook &amp; Bar Set..." value="Trouser Hook &amp; Bar Set" oninput="updateDynamicMaterialPreview()">
+            <div style="display:flex;gap:5px;flex-wrap:wrap;margin-top:8px">
+              <span class="mat-pill active" onclick="setHookType('Trouser Hook &amp; Bar Set', this)">Hook &amp; Bar Set</span>
+              <span class="mat-pill" onclick="setHookType('2-Prong Pant Clasp', this)">2-Prong Clasp</span>
+              <span class="mat-pill" onclick="setHookType('Waist Extender Set', this)">Waist Extender</span>
+              <span class="mat-pill" onclick="setHookType('Skirt Hook &amp; Eye', this)">Skirt Hook</span>
+            </div>
+          </div>
+          <div class="form-group mb-0">
+            <label class="form-label" style="font-weight:600">Finish / Material <span class="text-danger">*</span></label>
+            <input type="text" id="dm_hook_finish" class="form-control" placeholder="e.g. Nickel Plated Steel..." value="Nickel Plated Steel (Anti-rust)" oninput="updateDynamicMaterialPreview()">
+            <div style="display:flex;gap:5px;flex-wrap:wrap;margin-top:8px">
+              <span class="mat-pill active" onclick="setHookFinish('Nickel Plated Steel (Anti-rust)', this)">Nickel (Anti-rust)</span>
+              <span class="mat-pill" onclick="setHookFinish('Brass Finish', this)">Brass</span>
+              <span class="mat-pill" onclick="setHookFinish('Gunmetal / Dark', this)">Gunmetal</span>
+              <span class="mat-pill" onclick="setHookFinish('Silver Plated', this)">Silver</span>
+            </div>
+          </div>
+        </div>
+
+        <div style="background:#f8fafc;border:1px solid #e2e8f0;border-radius:8px;padding:12px 14px;margin-bottom:14px">
+          <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:8px">
+            <span style="font-size:0.85rem;font-weight:700;color:#1e293b"><i class="fas fa-boxes text-primary"></i> Packaging &amp; Packet Calculator</span>
+            <span class="badge" style="background:#e0f2fe;color:#0369a1;font-size:0.75rem">~200 sets / packet</span>
+          </div>
+          <div class="form-row" style="display:grid;grid-template-columns:repeat(auto-fit, minmax(180px, 1fr));gap:12px">
+            <div class="form-group mb-0">
+              <label class="form-label text-xs">Number of Packets <span class="text-danger">*</span></label>
+              <input type="number" id="dm_hook_packets" class="form-control text-center" min="1" step="1" value="1" oninput="calcHookPacketQty()">
+            </div>
+            <div class="form-group mb-0">
+              <label class="form-label text-xs">Sets per Packet</label>
+              <input type="number" id="dm_hook_per_pkt" class="form-control text-center" min="1" step="1" value="200" oninput="calcHookPacketQty()">
+            </div>
+            <div class="form-group mb-0">
+              <label class="form-label text-xs">Price per Packet (₹)</label>
+              <input type="number" id="dm_hook_price_pkt" class="form-control text-right" min="0" step="1" value="800.00" oninput="calcHookPacketQty()">
+            </div>
+          </div>
+          <div style="display:flex;justify-content:space-between;align-items:center;margin-top:8px;padding-top:8px;border-top:1px dashed #cbd5e1">
+            <span style="font-size:0.82rem;color:#475569">Total Inward: <strong id="hook_calc_summary" style="color:#059669;font-size:0.95rem">1 Packet × 200 = 200 Sets</strong></span>
+            <span style="font-size:0.82rem;color:#64748b" id="hook_calc_unit_rate">Effective: ₹4.00 / set</span>
+          </div>
+        </div>
+
+        <div class="form-row" style="display:grid;grid-template-columns:repeat(auto-fit, minmax(200px, 1fr));gap:16px">
+          <div class="form-group mb-0">
+            <label class="form-label" style="font-weight:600">Quantity (Sets / Pieces) <span class="text-danger">*</span></label>
+            <input type="number" id="dm_hook_qty" class="form-control text-center" min="1" step="1" value="200" style="font-weight:700" oninput="updateDynamicMaterialPreview()" required>
+          </div>
+          <div class="form-group mb-0">
+            <label class="form-label" style="font-weight:600">Price / Set (₹) <span class="text-danger">*</span></label>
+            <input type="number" id="dm_hook_price" class="form-control text-right" min="0" step="0.01" value="4.00" oninput="updateDynamicMaterialPreview()" required>
+          </div>
+        </div>
+      </div>
+
+      <!-- ================= 7. OTHER / TRIMS SECTION ================= -->
+      <div id="dm_sec_other" class="dm-category-panel" style="display:none">
+        <div class="form-row" style="display:grid;grid-template-columns:repeat(auto-fit, minmax(260px, 1fr));gap:16px;margin-bottom:16px">
+          <div class="form-group mb-0">
+            <label class="form-label" style="font-weight:600">Item Name <span class="text-danger">*</span></label>
+            <input type="text" id="dm_other_name" class="form-control" placeholder="e.g. Sewing Thread Spool..." value="Sewing Thread Spool 1000m" oninput="updateDynamicMaterialPreview()">
+            <div style="display:flex;gap:5px;flex-wrap:wrap;margin-top:8px">
+              <span class="mat-pill active" onclick="setOtherName('Sewing Thread Spool 1000m', this)">Thread Spool</span>
+              <span class="mat-pill" onclick="setOtherName('Elastic Band 1.5 Inch', this)">Elastic Band</span>
+              <span class="mat-pill" onclick="setOtherName('Brand Woven Label Tags', this)">Brand Woven Tags</span>
+              <span class="mat-pill" onclick="setOtherName('Wash Care Labels', this)">Wash Care Labels</span>
+            </div>
+          </div>
+          <div class="form-group mb-0">
+            <label class="form-label" style="font-weight:600">Unit of Measure</label>
+            <select id="dm_other_unit" class="form-select" onchange="updateDynamicMaterialPreview()">
+              <option value="Meter">Meter</option>
+              <option value="Pieces">Pieces (Pcs)</option>
+              <option value="Spool" selected>Spool</option>
+              <option value="Roll">Roll</option>
+              <option value="Yard">Yard</option>
+              <option value="Box">Box</option>
+            </select>
+          </div>
+        </div>
+
+        <div class="form-row" style="display:grid;grid-template-columns:repeat(auto-fit, minmax(200px, 1fr));gap:16px">
+          <div class="form-group mb-0">
+            <label class="form-label" style="font-weight:600">Quantity <span class="text-danger">*</span></label>
+            <input type="number" id="dm_other_qty" class="form-control text-center" min="1" step="1" value="20" style="font-weight:700" oninput="updateDynamicMaterialPreview()" required>
+          </div>
+          <div class="form-group mb-0">
+            <label class="form-label" style="font-weight:600">Price / Unit (₹) <span class="text-danger">*</span></label>
+            <input type="number" id="dm_other_price" class="form-control text-right" min="0" step="0.01" value="35.00" oninput="updateDynamicMaterialPreview()" required>
+          </div>
+        </div>
+      </div>
+
+      <!-- Shared GST & Garment Alignment -->
+      <div class="form-row" style="display:grid;grid-template-columns:repeat(auto-fit, minmax(220px, 1fr));gap:16px;margin-top:16px;padding-top:14px;border-top:1px dashed #e2e8f0">
+        <div class="form-group mb-0">
+          <label class="form-label" style="font-weight:600">Purchase GST %</label>
+          <input type="number" id="dm_gst_pct" class="form-control" value="5" min="0" max="28" step="1" oninput="updateDynamicMaterialPreview()">
+        </div>
+        <div class="form-group mb-0">
+          <label class="form-label" style="font-weight:600">Garment Group</label>
+          <select id="dm_garment_category" class="form-select">
+            <option value="General" selected>General Fabrics &amp; Trims</option>
+            <option value="Shirt">Shirt</option>
+            <option value="Pant / Trouser">Pant / Trouser</option>
+          </select>
+        </div>
+      </div>
+
+      <!-- Swatch Image Upload (Optional) -->
+      <div class="form-group mb-0" style="margin-top:14px;padding-top:12px;border-top:1px dashed #e2e8f0">
+        <label class="form-label" style="font-weight:600;display:flex;align-items:center;gap:6px">
+          <i class="fas fa-camera text-primary"></i> Material / Fabric Swatch Image 
+          <span class="text-muted" style="font-weight:400;font-size:0.8rem">(Optional — Store can see visual swatch)</span>
+        </label>
+        <div style="display:flex;align-items:center;gap:12px">
+          <input type="file" id="dm_material_image" class="form-control" accept="image/*" onchange="previewDynamicMaterialImage(this)" style="flex:1">
+          <div id="dm_img_preview_box" style="display:none;width:44px;height:44px;border-radius:8px;border:1px solid #cbd5e1;overflow:hidden;flex-shrink:0">
+            <img id="dm_img_preview_el" src="" style="width:100%;height:100%;object-fit:cover" alt="Preview">
+          </div>
+        </div>
+      </div>
+
+      <!-- Live Summary & Preview Card (Screenshot 3) -->
+      <div style="background:#f8fafc;border:1px solid #cbd5e1;border-radius:8px;padding:12px 16px;margin-top:16px;display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:12px">
+        <div>
+          <div style="font-size:0.75rem;text-transform:uppercase;letter-spacing:0.05em;color:#64748b;font-weight:700">Stock Inward Item Preview</div>
+          <div id="dm_preview_name" style="font-weight:700;font-size:1.02rem;color:#0f172a;margin-top:2px">Navy Blue Cotton Fabric</div>
+          <div style="display:flex;gap:6px;align-items:center;margin-top:4px;flex-wrap:wrap">
+            <span class="sku-badge" id="dm_preview_sku">MAT-CLOTH-NAVY</span>
+            <span class="badge badge-info" id="dm_preview_unit" style="font-size:0.75rem">Meter</span>
+            <span style="font-size:0.75rem;color:#64748b" id="dm_preview_calc">200 Meters × ₹160.00</span>
+          </div>
+        </div>
+        <div style="text-align:right">
+          <div style="font-size:0.75rem;color:#64748b">Total Inward Value (incl. GST)</div>
+          <div id="dm_preview_total" style="font-size:1.35rem;font-weight:800;color:#059669">₹33,600.00</div>
+          <div style="font-size:0.73rem;color:#94a3b8" id="dm_preview_gst">GST: ₹1,600.00 (5%)</div>
+        </div>
+      </div>
+
+    </div>
+
+    <!-- Modal Footer Actions (Screenshot 3) -->
+    <div class="fk-modal-footer">
+      <button type="button" class="btn btn-light" onclick="closeAddMaterialModal()">Cancel</button>
+      <button type="button" class="btn-emerald-add" onclick="submitDynamicMaterial()">
+        <i class="fas fa-plus"></i> + Add to Consignment Table
+      </button>
+    </div>
+  </div>
+</div>
+
+<script>
+let pCount = 0;
+let currentDynamicCat = 'cloth';
+
+// Modal open / close helpers
+window.openAddMaterialModal = function(category = 'cloth') {
+  switchMaterialCategory(category);
+  const overlay = document.getElementById('addMaterialModal');
+  if (overlay) {
+    overlay.classList.add('active');
+    document.body.style.overflow = 'hidden';
+  }
+  updateDynamicMaterialPreview();
+};
+
+window.closeAddMaterialModal = function() {
+  const overlay = document.getElementById('addMaterialModal');
+  if (overlay) {
+    overlay.classList.remove('active');
+    document.body.style.overflow = '';
+  }
+};
+
+document.addEventListener('click', function(e) {
+  if (e.target && e.target.id === 'addMaterialModal') {
+    closeAddMaterialModal();
+  }
+});
+
+// Category Switcher
+function switchMaterialCategory(cat) {
+  currentDynamicCat = cat;
+  const categories = ['cloth', 'buttons', 'collar_canvas', 'waist_canvas', 'zipper', 'hook', 'other'];
+
+  categories.forEach(c => {
+    const tab = document.getElementById('tab_' + c);
+    if (tab) tab.classList.toggle('active', c === cat);
+    const sec = document.getElementById('dm_sec_' + c);
+    if (sec) sec.style.display = (c === cat) ? 'block' : 'none';
+  });
+
+  const gGrp = document.getElementById('dm_garment_category');
+  if (gGrp) {
+    if (cat === 'collar_canvas') {
+      gGrp.value = 'Shirt';
+    } else if (cat === 'waist_canvas' || cat === 'zipper' || cat === 'hook') {
+      gGrp.value = 'Pant / Trouser';
+    } else if (cat === 'buttons') {
+      const bType = document.getElementById('dm_button_type')?.value || '';
+      if (bType.toLowerCase().includes('shirt')) gGrp.value = 'Shirt';
+      else if (bType.toLowerCase().includes('trouser') || bType.toLowerCase().includes('pant')) gGrp.value = 'Pant / Trouser';
+      else gGrp.value = 'General';
+    } else {
+      gGrp.value = 'General';
+    }
+  }
+
+  updateDynamicMaterialPreview();
+}
+
+// Packet Calculators
+function calcButtonPacketQty() {
+  const pkts = parseInt(document.getElementById('dm_btn_packets')?.value) || 0;
+  const perPkt = parseInt(document.getElementById('dm_btn_per_pkt')?.value) || 200;
+  const totalPieces = pkts * perPkt;
+  const pktPrice = parseFloat(document.getElementById('dm_btn_price_pkt')?.value) || 0;
+  const unitPrice = totalPieces > 0 ? (pktPrice / perPkt) : 0;
+
+  const qtyInp = document.getElementById('dm_button_qty');
+  const priceInp = document.getElementById('dm_button_price');
+  if (qtyInp) qtyInp.value = totalPieces;
+  if (priceInp) priceInp.value = unitPrice.toFixed(2);
+
+  const sumEl = document.getElementById('btn_calc_summary');
+  if (sumEl) sumEl.textContent = `${pkts} Packets × ${perPkt} = ${totalPieces.toLocaleString()} Pieces`;
+  const rateEl = document.getElementById('btn_calc_unit_rate');
+  if (rateEl) rateEl.textContent = `Effective: ₹${unitPrice.toFixed(2)} / piece`;
+
+  updateDynamicMaterialPreview();
+}
+
+function calcCollarCanvasQty() {
+  const pkts = parseInt(document.getElementById('dm_cc_packets')?.value) || 0;
+  const perPkt = parseInt(document.getElementById('dm_cc_per_pkt')?.value) || 15;
+  const totalPieces = pkts * perPkt;
+  const pktPrice = parseFloat(document.getElementById('dm_cc_price_pkt')?.value) || 0;
+  const unitPrice = perPkt > 0 ? (pktPrice / perPkt) : 0;
+
+  const sumEl = document.getElementById('cc_calc_summary');
+  if (sumEl) sumEl.textContent = `${pkts} Packets × ${perPkt} = ${totalPieces.toLocaleString()} Pieces`;
+  const rateEl = document.getElementById('cc_calc_unit_rate');
+  if (rateEl) rateEl.textContent = `Effective: ₹${unitPrice.toFixed(2)} / piece`;
+
+  updateDynamicMaterialPreview();
+}
+
+function calcWaistCanvasQty() {
+  const rolls = parseInt(document.getElementById('dm_wc_rolls')?.value) || 0;
+  const perRoll = parseFloat(document.getElementById('dm_wc_per_roll')?.value) || 30;
+  const totalMeters = rolls * perRoll;
+  const rollPrice = parseFloat(document.getElementById('dm_wc_price_roll')?.value) || 0;
+  const meterPrice = perRoll > 0 ? (rollPrice / perRoll) : 0;
+
+  const sumEl = document.getElementById('wc_calc_summary');
+  if (sumEl) sumEl.textContent = `${rolls} Rolls × ${perRoll}m = ${totalMeters.toLocaleString()} Meters`;
+  const rateEl = document.getElementById('wc_calc_unit_rate');
+  if (rateEl) rateEl.textContent = `Effective: ₹${meterPrice.toFixed(2)} / meter`;
+
+  updateDynamicMaterialPreview();
+}
+
+function calcZipPacketQty() {
+  const pkts = parseInt(document.getElementById('dm_zip_packets')?.value) || 0;
+  const perPkt = parseInt(document.getElementById('dm_zip_per_pkt')?.value) || 100;
+  const totalPieces = pkts * perPkt;
+  const pktPrice = parseFloat(document.getElementById('dm_zip_price_pkt')?.value) || 0;
+  const unitPrice = perPkt > 0 ? (pktPrice / perPkt) : 0;
+
+  const qtyInp = document.getElementById('dm_zip_qty');
+  const priceInp = document.getElementById('dm_zip_price');
+  if (qtyInp) qtyInp.value = totalPieces;
+  if (priceInp) priceInp.value = unitPrice.toFixed(2);
+
+  const sumEl = document.getElementById('zip_calc_summary');
+  if (sumEl) sumEl.textContent = `${pkts} Packets × ${perPkt} = ${totalPieces.toLocaleString()} Pieces`;
+  const rateEl = document.getElementById('zip_calc_unit_rate');
+  if (rateEl) rateEl.textContent = `Effective: ₹${unitPrice.toFixed(2)} / piece`;
+
+  updateDynamicMaterialPreview();
+}
+
+function calcHookPacketQty() {
+  const pkts = parseInt(document.getElementById('dm_hook_packets')?.value) || 0;
+  const perPkt = parseInt(document.getElementById('dm_hook_per_pkt')?.value) || 200;
+  const totalPieces = pkts * perPkt;
+  const pktPrice = parseFloat(document.getElementById('dm_hook_price_pkt')?.value) || 0;
+  const unitPrice = perPkt > 0 ? (pktPrice / perPkt) : 0;
+
+  const qtyInp = document.getElementById('dm_hook_qty');
+  const priceInp = document.getElementById('dm_hook_price');
+  if (qtyInp) qtyInp.value = totalPieces;
+  if (priceInp) priceInp.value = unitPrice.toFixed(2);
+
+  const sumEl = document.getElementById('hook_calc_summary');
+  if (sumEl) sumEl.textContent = `${pkts} Packets × ${perPkt} = ${totalPieces.toLocaleString()} Sets`;
+  const rateEl = document.getElementById('hook_calc_unit_rate');
+  if (rateEl) rateEl.textContent = `Effective: ₹${unitPrice.toFixed(2)} / set`;
+
+  updateDynamicMaterialPreview();
+}
+
+// Quick Pill Setters
+function setClothType(type, el) {
+  const inp = document.getElementById('dm_cloth_type');
+  if (inp) inp.value = type;
+  if (el && el.parentElement) {
+    el.parentElement.querySelectorAll('.mat-pill').forEach(p => p.classList.remove('active'));
+    el.classList.add('active');
+  }
+  updateDynamicMaterialPreview();
+}
+
+function setClothColor(color, el) {
+  const inp = document.getElementById('dm_cloth_color');
+  if (inp) inp.value = color;
+  if (el && el.parentElement) {
+    el.parentElement.querySelectorAll('.color-swatch-pill').forEach(p => p.classList.remove('active'));
+    el.classList.add('active');
+  }
+  updateDynamicMaterialPreview();
+}
+
+function setButtonType(type, el) {
+  const inp = document.getElementById('dm_button_type');
+  if (inp) inp.value = type;
+  if (el && el.parentElement) {
+    el.parentElement.querySelectorAll('.mat-pill').forEach(p => p.classList.remove('active'));
+    el.classList.add('active');
+  }
+  const gGrp = document.getElementById('dm_garment_category');
+  if (gGrp) {
+    if (type.toLowerCase().includes('shirt')) gGrp.value = 'Shirt';
+    else if (type.toLowerCase().includes('trouser') || type.toLowerCase().includes('pant')) gGrp.value = 'Pant / Trouser';
+  }
+  updateDynamicMaterialPreview();
+}
+
+function setButtonColor(color, el) {
+  const inp = document.getElementById('dm_button_color');
+  if (inp) inp.value = color;
+  if (el && el.parentElement) {
+    el.parentElement.querySelectorAll('.mat-pill').forEach(p => p.classList.remove('active'));
+    el.classList.add('active');
+  }
+  updateDynamicMaterialPreview();
+}
+
+function setCcType(val, el) {
+  const inp = document.getElementById('dm_cc_type');
+  if (inp) inp.value = val;
+  if (el && el.parentElement) {
+    el.parentElement.querySelectorAll('.mat-pill').forEach(p => p.classList.remove('active'));
+    el.classList.add('active');
+  }
+  updateDynamicMaterialPreview();
+}
+
+function setCcGrade(val, el) {
+  const inp = document.getElementById('dm_cc_grade');
+  if (inp) inp.value = val;
+  if (el && el.parentElement) {
+    el.parentElement.querySelectorAll('.mat-pill').forEach(p => p.classList.remove('active'));
+    el.classList.add('active');
+  }
+  updateDynamicMaterialPreview();
+}
+
+function setWcType(val, el) {
+  const inp = document.getElementById('dm_wc_type');
+  if (inp) inp.value = val;
+  if (el && el.parentElement) {
+    el.parentElement.querySelectorAll('.mat-pill').forEach(p => p.classList.remove('active'));
+    el.classList.add('active');
+  }
+  updateDynamicMaterialPreview();
+}
+
+function setZipType(type, el) {
+  const inp = document.getElementById('dm_zip_type');
+  if (inp) inp.value = type;
+  if (el && el.parentElement) {
+    el.parentElement.querySelectorAll('.mat-pill').forEach(p => p.classList.remove('active'));
+    el.classList.add('active');
+  }
+  updateDynamicMaterialPreview();
+}
+
+function setZipColor(color, el) {
+  const inp = document.getElementById('dm_zip_color');
+  if (inp) inp.value = color;
+  if (el && el.parentElement) {
+    el.parentElement.querySelectorAll('.mat-pill').forEach(p => p.classList.remove('active'));
+    el.classList.add('active');
+  }
+  updateDynamicMaterialPreview();
+}
+
+function setHookType(type, el) {
+  const inp = document.getElementById('dm_hook_type');
+  if (inp) inp.value = type;
+  if (el && el.parentElement) {
+    el.parentElement.querySelectorAll('.mat-pill').forEach(p => p.classList.remove('active'));
+    el.classList.add('active');
+  }
+  updateDynamicMaterialPreview();
+}
+
+function setHookFinish(finish, el) {
+  const inp = document.getElementById('dm_hook_finish');
+  if (inp) inp.value = finish;
+  if (el && el.parentElement) {
+    el.parentElement.querySelectorAll('.mat-pill').forEach(p => p.classList.remove('active'));
+    el.classList.add('active');
+  }
+  updateDynamicMaterialPreview();
+}
+
+function setOtherName(name, el) {
+  const inp = document.getElementById('dm_other_name');
+  if (inp) inp.value = name;
+  if (el && el.parentElement) {
+    el.parentElement.querySelectorAll('.mat-pill').forEach(p => p.classList.remove('active'));
+    el.classList.add('active');
+  }
+  const uSelect = document.getElementById('dm_other_unit');
+  if (uSelect) {
+    if (name.toLowerCase().includes('spool') || name.toLowerCase().includes('thread')) uSelect.value = 'Spool';
+    else if (name.toLowerCase().includes('elastic') || name.toLowerCase().includes('band')) uSelect.value = 'Meter';
+    else if (name.toLowerCase().includes('label') || name.toLowerCase().includes('tag')) uSelect.value = 'Pieces';
+  }
+  updateDynamicMaterialPreview();
+}
+
+function previewDynamicMaterialImage(input) {
+  if (input.files && input.files[0]) {
+    const reader = new FileReader();
+    reader.onload = function(e) {
+      const box = document.getElementById('dm_img_preview_box');
+      const img = document.getElementById('dm_img_preview_el');
+      if (img) img.src = e.target.result;
+      if (box) box.style.display = 'block';
+    };
+    reader.readAsDataURL(input.files[0]);
+  }
+}
+
+// Live Preview Updater
+function updateDynamicMaterialPreview() {
+  const cat = currentDynamicCat;
+  let name = '', unit = '', qty = 0, price = 0, skuCode = 'MAT';
+  const gstPct = parseFloat(document.getElementById('dm_gst_pct')?.value) || 5;
+
+  if (cat === 'cloth') {
+    const type = document.getElementById('dm_cloth_type')?.value.trim() || 'Cotton';
+    const color = document.getElementById('dm_cloth_color')?.value.trim() || '';
+    const pattern = document.getElementById('dm_cloth_pattern')?.value.trim() || 'Plain / Solid';
+    qty = parseFloat(document.getElementById('dm_cloth_qty')?.value) || 0;
+    price = parseFloat(document.getElementById('dm_cloth_price')?.value) || 0;
+    unit = 'Meter';
+
+    const patStr = (pattern && pattern !== 'Plain / Solid') ? ' (' + pattern + ')' : '';
+    name = (color ? color + ' ' : '') + type + patStr + ' Fabric';
+    const cleanCol = (color || 'CLOTH').replace(/[^a-zA-Z0-9]/g, '').substring(0, 5).toUpperCase();
+    skuCode = 'MAT-CLOTH-' + cleanCol;
+  } else if (cat === 'buttons') {
+    const type = document.getElementById('dm_button_type')?.value.trim() || 'Buttons';
+    const color = document.getElementById('dm_button_color')?.value.trim() || '';
+    const size = document.getElementById('dm_button_size')?.value.trim() || '';
+    qty = parseInt(document.getElementById('dm_button_qty')?.value) || 0;
+    price = parseFloat(document.getElementById('dm_button_price')?.value) || 0;
+    unit = 'Pcs';
+
+    const shortSize = size.split(' ')[0] || '';
+    name = (shortSize ? shortSize + ' ' : '') + (color ? color + ' ' : '') + type;
+    const cleanSz = shortSize.replace(/[^a-zA-Z0-9]/g, '') || 'PCS';
+    skuCode = 'MAT-BTN-' + cleanSz;
+  } else if (cat === 'collar_canvas') {
+    const type = document.getElementById('dm_cc_type')?.value.trim() || 'Shirt Collar Canvas';
+    const grade = document.getElementById('dm_cc_grade')?.value.trim() || 'Grade-A';
+    const pkts = parseInt(document.getElementById('dm_cc_packets')?.value) || 0;
+    const perPkt = parseInt(document.getElementById('dm_cc_per_pkt')?.value) || 15;
+    const pktPrice = parseFloat(document.getElementById('dm_cc_price_pkt')?.value) || 0;
+    qty = pkts * perPkt;
+    price = perPkt > 0 ? (pktPrice / perPkt) : 0;
+    unit = 'Pcs';
+    name = type + (grade ? ' (' + grade + ')' : '');
+    skuCode = 'MAT-CANVAS-COL';
+  } else if (cat === 'waist_canvas') {
+    const type = document.getElementById('dm_wc_type')?.value.trim() || 'Pant Waist Canvas (Roll)';
+    const rolls = parseInt(document.getElementById('dm_wc_rolls')?.value) || 0;
+    const perRoll = parseFloat(document.getElementById('dm_wc_per_roll')?.value) || 30;
+    const rollPrice = parseFloat(document.getElementById('dm_wc_price_roll')?.value) || 0;
+    qty = rolls * perRoll;
+    price = perRoll > 0 ? (rollPrice / perRoll) : 0;
+    unit = 'Meter';
+    name = type;
+    skuCode = 'MAT-CANVAS-WST';
+  } else if (cat === 'zipper') {
+    const type = document.getElementById('dm_zip_type')?.value.trim() || 'Zip';
+    const length = document.getElementById('dm_zip_length')?.value.trim() || '7 Inch';
+    const color = document.getElementById('dm_zip_color')?.value.trim() || '';
+    qty = parseInt(document.getElementById('dm_zip_qty')?.value) || 0;
+    price = parseFloat(document.getElementById('dm_zip_price')?.value) || 0;
+    unit = 'Pcs';
+
+    const shortLen = length.split(' ')[0] || '';
+    name = (shortLen ? shortLen + ' ' : '') + (color ? color + ' ' : '') + type;
+    skuCode = 'MAT-ZIP-' + (shortLen.replace(/[^a-zA-Z0-9]/g, '') || '7IN');
+  } else if (cat === 'hook') {
+    const type = document.getElementById('dm_hook_type')?.value.trim() || 'Waist Hook';
+    const finish = document.getElementById('dm_hook_finish')?.value.trim() || '';
+    qty = parseInt(document.getElementById('dm_hook_qty')?.value) || 0;
+    price = parseFloat(document.getElementById('dm_hook_price')?.value) || 0;
+    unit = 'Sets';
+
+    const shortFinish = finish.split(' ')[0] || '';
+    name = (shortFinish ? shortFinish + ' ' : '') + type;
+    skuCode = 'MAT-HOOK-BAR';
+  } else {
+    name = document.getElementById('dm_other_name')?.value.trim() || 'Custom Trim Material';
+    unit = document.getElementById('dm_other_unit')?.value || 'Meter';
+    qty = parseFloat(document.getElementById('dm_other_qty')?.value) || 0;
+    price = parseFloat(document.getElementById('dm_other_price')?.value) || 0;
+    const cleanName = name.replace(/[^a-zA-Z0-9]/g, '').substring(0, 5).toUpperCase();
+    skuCode = 'MAT-TRIM-' + (cleanName || 'GEN');
+  }
+
+  const subtotal = Math.round(qty * price * 100) / 100;
+  const gstAmount = Math.round(subtotal * (gstPct / 100) * 100) / 100;
+  const total = Math.round((subtotal + gstAmount) * 100) / 100;
+
+  const pNameEl = document.getElementById('dm_preview_name');
+  const pSkuEl  = document.getElementById('dm_preview_sku');
+  const pUnitEl = document.getElementById('dm_preview_unit');
+  const pCalcEl = document.getElementById('dm_preview_calc');
+  const pTotEl  = document.getElementById('dm_preview_total');
+  const pGstEl  = document.getElementById('dm_preview_gst');
+
+  if (pNameEl) pNameEl.textContent = name;
+  if (pSkuEl)  pSkuEl.textContent  = skuCode;
+  if (pUnitEl) pUnitEl.textContent = unit;
+  if (pCalcEl) pCalcEl.textContent = `${qty.toLocaleString()} ${unit} × ₹${price.toFixed(2)}`;
+  if (pTotEl)  pTotEl.textContent  = '₹' + total.toFixed(2);
+  if (pGstEl)  pGstEl.textContent  = `GST: ₹${gstAmount.toFixed(2)} (${gstPct}%)`;
+}
+
+// Submit Dynamic Material to Consignment Table
+function submitDynamicMaterial() {
+  const cat = currentDynamicCat;
+  let name = '', unit = '', qty = 0, price = 0, spec = '', codeSuffix = '';
+  const gstPct = parseFloat(document.getElementById('dm_gst_pct')?.value) || 5;
+  let garmentCat = document.getElementById('dm_garment_category')?.value || 'General';
+
+  if (cat === 'cloth') {
+    const type = document.getElementById('dm_cloth_type')?.value.trim() || 'Cotton';
+    const color = document.getElementById('dm_cloth_color')?.value.trim() || '';
+    const pattern = document.getElementById('dm_cloth_pattern')?.value.trim() || 'Plain / Solid';
+    qty = parseFloat(document.getElementById('dm_cloth_qty')?.value) || 0;
+    price = parseFloat(document.getElementById('dm_cloth_price')?.value) || 0;
+    unit = 'Meter';
+
+    const patStr = (pattern && pattern !== 'Plain / Solid') ? ' (' + pattern + ')' : '';
+    name = (color ? color + ' ' : '') + type + patStr + ' Fabric';
+    spec = (color ? 'Color: ' + color : '') + (pattern && pattern !== 'Plain / Solid' ? ', Weave: ' + pattern : '');
+    const cleanCol = (color || 'CLOTH').replace(/[^a-zA-Z0-9]/g, '').substring(0, 4).toUpperCase();
+    codeSuffix = 'CLOTH-' + cleanCol;
+  } else if (cat === 'buttons') {
+    const type = document.getElementById('dm_button_type')?.value.trim() || 'Buttons';
+    const color = document.getElementById('dm_button_color')?.value.trim() || '';
+    const size = document.getElementById('dm_button_size')?.value.trim() || '';
+    const pkts = parseInt(document.getElementById('dm_btn_packets')?.value) || 0;
+    const perPkt = parseInt(document.getElementById('dm_btn_per_pkt')?.value) || 200;
+    qty = parseInt(document.getElementById('dm_button_qty')?.value) || 0;
+    price = parseFloat(document.getElementById('dm_button_price')?.value) || 0;
+    unit = 'Pcs';
+
+    const shortSize = size.split(' ')[0] || '';
+    name = (shortSize ? shortSize + ' ' : '') + (color ? color + ' ' : '') + type;
+    const pktInfo = pkts > 0 ? `${pkts} pkts @ ${perPkt}/pkt` : '';
+    spec = (color ? 'Color: ' + color : '') + (pktInfo ? ' (' + pktInfo + ')' : '');
+    const cleanSz = shortSize.replace(/[^a-zA-Z0-9]/g, '') || 'PCS';
+    codeSuffix = 'BTN-' + cleanSz;
+    if (garmentCat === 'General' && type.toLowerCase().includes('shirt')) garmentCat = 'Shirt';
+    if (garmentCat === 'General' && (type.toLowerCase().includes('pant') || type.toLowerCase().includes('trouser'))) garmentCat = 'Pant / Trouser';
+  } else if (cat === 'collar_canvas') {
+    const type = document.getElementById('dm_cc_type')?.value.trim() || 'Shirt Collar Canvas (Pre-cut)';
+    const grade = document.getElementById('dm_cc_grade')?.value.trim() || 'Grade-A';
+    const pkts = parseInt(document.getElementById('dm_cc_packets')?.value) || 0;
+    const perPkt = parseInt(document.getElementById('dm_cc_per_pkt')?.value) || 15;
+    const pktPrice = parseFloat(document.getElementById('dm_cc_price_pkt')?.value) || 0;
+    qty = pkts * perPkt;
+    price = perPkt > 0 ? (pktPrice / perPkt) : 0;
+    unit = 'Pcs';
+    name = type;
+    spec = `${pkts} pkts @ ${perPkt} pcs/pkt (~15/pkt) for Shirt Collar`;
+    codeSuffix = 'CANVAS-COL';
+    garmentCat = 'Shirt';
+  } else if (cat === 'waist_canvas') {
+    const type = document.getElementById('dm_wc_type')?.value.trim() || 'Pant Waist Canvas (Roll)';
+    const width = document.getElementById('dm_wc_width')?.value.trim() || '1.5 Inch';
+    const rolls = parseInt(document.getElementById('dm_wc_rolls')?.value) || 0;
+    const perRoll = parseFloat(document.getElementById('dm_wc_per_roll')?.value) || 30;
+    const rollPrice = parseFloat(document.getElementById('dm_wc_price_roll')?.value) || 0;
+    qty = rolls * perRoll;
+    price = perRoll > 0 ? (rollPrice / perRoll) : 0;
+    unit = 'Meter';
+    name = type;
+    spec = `${rolls} rolls @ ${perRoll}m/roll (${width}) for Pant Waistband`;
+    codeSuffix = 'CANVAS-WST';
+    garmentCat = 'Pant / Trouser';
+  } else if (cat === 'zipper') {
+    const type = document.getElementById('dm_zip_type')?.value.trim() || 'Zip';
+    const length = document.getElementById('dm_zip_length')?.value.trim() || '7 Inch';
+    const color = document.getElementById('dm_zip_color')?.value.trim() || '';
+    const pkts = parseInt(document.getElementById('dm_zip_packets')?.value) || 0;
+    const perPkt = parseInt(document.getElementById('dm_zip_per_pkt')?.value) || 100;
+    qty = parseInt(document.getElementById('dm_zip_qty')?.value) || 0;
+    price = parseFloat(document.getElementById('dm_zip_price')?.value) || 0;
+    unit = 'Pcs';
+
+    const shortLen = length.split(' ')[0] || '';
+    name = (shortLen ? shortLen + ' ' : '') + (color ? color + ' ' : '') + type;
+    const pktInfo = pkts > 0 ? `${pkts} pkts @ ${perPkt}/pkt` : '';
+    spec = (length ? 'Length: ' + length : '') + (pktInfo ? ' (' + pktInfo + ')' : '');
+    codeSuffix = 'ZIP-' + (shortLen.replace(/[^a-zA-Z0-9]/g, '') || '7IN');
+    if (garmentCat === 'General') garmentCat = 'Pant / Trouser';
+  } else if (cat === 'hook') {
+    const type = document.getElementById('dm_hook_type')?.value.trim() || 'Waist Hook';
+    const finish = document.getElementById('dm_hook_finish')?.value.trim() || '';
+    const pkts = parseInt(document.getElementById('dm_hook_packets')?.value) || 0;
+    const perPkt = parseInt(document.getElementById('dm_hook_per_pkt')?.value) || 200;
+    qty = parseInt(document.getElementById('dm_hook_qty')?.value) || 0;
+    price = parseFloat(document.getElementById('dm_hook_price')?.value) || 0;
+    unit = 'Sets';
+
+    const shortFinish = finish.split(' ')[0] || '';
+    name = (shortFinish ? shortFinish + ' ' : '') + type;
+    const pktInfo = pkts > 0 ? `${pkts} pkts @ ${perPkt}/pkt` : '';
+    spec = (finish ? 'Finish: ' + finish : 'Waist Hook Set') + (pktInfo ? ' (' + pktInfo + ')' : '');
+    codeSuffix = 'HOOK-BAR';
+    if (garmentCat === 'General') garmentCat = 'Pant / Trouser';
+  } else {
+    name = document.getElementById('dm_other_name')?.value.trim() || 'Custom Trim Material';
+    unit = document.getElementById('dm_other_unit')?.value || 'Meter';
+    qty = parseFloat(document.getElementById('dm_other_qty')?.value) || 0;
+    price = parseFloat(document.getElementById('dm_other_price')?.value) || 0;
+    spec = 'Trim';
+    const cleanName = name.replace(/[^a-zA-Z0-9]/g, '').substring(0, 4).toUpperCase();
+    codeSuffix = 'TRIM-' + (cleanName || 'GEN');
+  }
+
+  if (!name) {
+    alert('Please enter a valid material name / type.');
+    return;
+  }
+  if (qty <= 0) {
+    alert('Please enter a quantity greater than 0.');
+    return;
+  }
+
+  const generatedSku = 'MAT-' + codeSuffix + '-' + Math.floor(Math.random() * 89 + 10);
+
+  addPurchaseRow({
+    id: 0,
+    is_manual: true,
+    manual_name: name,
+    manual_unit: unit,
+    garment_category: garmentCat,
+    sku: generatedSku,
+    name: name,
+    size: unit,
+    category_name: (cat === 'cloth' ? 'Fabrics & Rolls' : 'Trims & Accessories'),
+    subcategory_name: (cat === 'cloth' ? 'Tailoring Cloth' : cat.charAt(0).toUpperCase() + cat.slice(1)),
+    current_stock: 0,
+    qty: qty,
+    purchase_price: price,
+    purchase_gst_pct: gstPct,
+    custom_spec: spec
+  });
+
+  // Transfer image if selected in modal
+  const dmFile = document.getElementById('dm_material_image');
+  if (dmFile && dmFile.files && dmFile.files[0]) {
+    const rowFileInput = document.getElementById('item-file-' + pCount);
+    if (rowFileInput) {
+      try {
+        const dt = new DataTransfer();
+        dt.items.add(dmFile.files[0]);
+        rowFileInput.files = dt.files;
+        previewRowImage(pCount, rowFileInput);
+      } catch (err) {}
+    }
+    dmFile.value = '';
+    const prevBox = document.getElementById('dm_img_preview_box');
+    if (prevBox) prevBox.style.display = 'none';
+  }
+
+  closeAddMaterialModal();
+}
+
+function previewRowImage(idx, input) {
+  if (input.files && input.files[0]) {
+    const reader = new FileReader();
+    reader.onload = function(e) {
+      const thumb = document.getElementById('item-thumb-' + idx);
+      const placeholder = document.getElementById('item-placeholder-' + idx);
+      if (thumb) {
+        thumb.src = e.target.result;
+        thumb.style.display = 'block';
+      }
+      if (placeholder) {
+        placeholder.style.display = 'none';
+      }
+    };
+    reader.readAsDataURL(input.files[0]);
+  }
+}
+
+// Add row to consignment table
+function addPurchaseRow(p) {
+  if (!p) return;
+
+  const emptyRow = document.getElementById('emptyRow');
+  if (emptyRow) emptyRow.remove();
+
+  const customSpec = (p.custom_spec || '').trim();
+  const isManual = p.is_manual || (p.id <= 0 && p.manual_name);
+  const manualName = p.manual_name || (isManual ? p.name : '');
+  const manualUnit = p.manual_unit || p.size || 'Meter';
+  const garmentCat = p.garment_category || 'Pant / Trouser';
+
+  // Check if this material + custom spec is already in the table
+  const existingRow = Array.from(document.querySelectorAll('#purchaseBody tr[id^="pr-"]')).find(tr => {
+    const hiddenId = tr.querySelector('[name*="[variant_id]"]');
+    const manualInput = tr.querySelector('[name*="[manual_name]"]');
+    const specHidden = tr.querySelector('[name*="[custom_spec]"]');
+    const existingSpec = (specHidden?.value || '').trim();
+    if (isManual) {
+      return manualInput && manualInput.value.toLowerCase() === manualName.toLowerCase() && existingSpec === customSpec;
+    }
+    return hiddenId && parseInt(hiddenId.value) === parseInt(p.id) && existingSpec === customSpec;
+  });
+
+  if (existingRow) {
+    const qtyInput = existingRow.querySelector('[name*="[qty]"]');
+    if (qtyInput) {
+      const increment = p.qty ? parseFloat(p.qty) : 1;
+      qtyInput.value = parseFloat(qtyInput.value || 0) + increment;
+      const idx = existingRow.id.replace('pr-', '');
+      calcPurchaseRow(idx);
+      qtyInput.focus();
+      qtyInput.select();
+    }
+    return;
+  }
+
+  pCount++;
+  const idx = pCount;
+  const defGst = p.purchase_gst_pct !== undefined ? p.purchase_gst_pct : '5';
+  const initialPrice = p.purchase_price !== undefined ? parseFloat(p.purchase_price).toFixed(2) : '0.00';
+  const initialQty = p.qty ? p.qty : 1;
+  const unitLabel = manualUnit;
+  const catText = (p.category_name ? p.category_name + (p.subcategory_name ? ' › ' + p.subcategory_name : '') : (isManual ? (garmentCat + ' Materials') : 'Fabrics'));
+  const typeText = p.brand ? p.brand : (p.material_type ? p.material_type : (isManual ? 'Manual Custom' : ''));
+  const stockCount = p.current_stock !== undefined ? parseFloat(p.current_stock) : 0;
+  const stockClass = stockCount <= 0 ? 'out' : '';
+
+  const tr = document.createElement('tr');
+  tr.id = 'pr-' + idx;
+  tr.innerHTML = `
+    <td>
+      <div style="display:flex;align-items:center;gap:10px">
+        <div style="position:relative;width:44px;height:44px;flex-shrink:0">
+          <img id="item-thumb-${idx}" src="${p.image ? '<?= APP_URL ?>/uploads/products/' + p.image : ''}" style="${p.image ? '' : 'display:none;'}width:44px;height:44px;border-radius:6px;object-fit:cover;border:1px solid #cbd5e1">
+          <div id="item-placeholder-${idx}" style="${p.image ? 'display:none;' : ''}width:44px;height:44px;border-radius:6px;background:#f8fafc;border:1px dashed #cbd5e1;display:flex;align-items:center;justify-content:center;color:#94a3b8;font-size:1.1rem;cursor:pointer" onclick="document.getElementById('item-file-${idx}').click()" title="Click to upload/attach material image">
+            <i class="fas fa-camera"></i>
+          </div>
+          <button type="button" class="btn btn-xs" style="position:absolute;bottom:-4px;right:-4px;background:#fff;border:1px solid #cbd5e1;border-radius:50%;width:18px;height:18px;padding:0;display:flex;align-items:center;justify-content:center;font-size:0.6rem;color:#475569" onclick="document.getElementById('item-file-${idx}').click()" title="Attach / Change Image">
+            <i class="fas fa-camera"></i>
+          </button>
+          <input type="file" name="item_image_${idx}" id="item-file-${idx}" accept="image/*" style="display:none" onchange="previewRowImage(${idx}, this)">
+        </div>
+        <div style="flex:1;min-width:0">
+          <div style="font-weight:600;color:#0f172a;font-size:0.92rem">${escapeHtml(p.name)}</div>
+          <div style="display:flex;gap:6px;align-items:center;margin-top:3px;flex-wrap:wrap">
+            <span class="sku-badge" style="font-size:0.72rem">${escapeHtml(p.sku || 'NEW-MAT')}</span>
+            <span class="badge badge-info" style="font-size:0.72rem">${escapeHtml(unitLabel)}</span>
+            ${isManual ? `<span class="badge" style="font-size:0.72rem;background:#fef3c7;color:#92400e;border:1px solid #fde68a"><i class="fas fa-magic"></i> Manual Added</span>` : ''}
+            ${customSpec ? `<span class="badge" style="font-size:0.73rem;font-weight:600;background:#e0f2fe;color:#0369a1;border:1px solid #bae6fd"><i class="fas fa-tag"></i> ${escapeHtml(customSpec)}</span>` : ''}
+          </div>
+        </div>
+      </div>
+      <input type="hidden" name="items[${idx}][variant_id]" value="${p.id || 0}" id="pvid-${idx}">
+      <input type="hidden" name="items[${idx}][manual_name]" value="${escapeHtml(manualName)}">
+      <input type="hidden" name="items[${idx}][manual_unit]" value="${escapeHtml(manualUnit)}">
+      <input type="hidden" name="items[${idx}][garment_category]" value="${escapeHtml(garmentCat)}">
+      <input type="hidden" name="items[${idx}][custom_spec]" value="${escapeHtml(customSpec)}">
+    </td>
+    <td>
+      <div style="font-size:0.8rem;color:#475569;font-weight:500">${escapeHtml(catText)}</div>
+      ${typeText ? `<div style="font-size:0.72rem;color:#7c3aed;margin-top:2px"><i class="fas fa-tag"></i> ${escapeHtml(typeText)}</div>` : ''}
+    </td>
+    <td class="text-center">
+      <span class="stock-avail-chip ${stockClass}">
+        [ ${stockCount} available ]
+      </span>
+    </td>
+    <td class="text-center">
+      <input type="number" name="items[${idx}][qty]" class="form-control text-center" min="1" step="any" value="${initialQty}" oninput="calcPurchaseRow(${idx})" required style="font-weight:700">
+    </td>
+    <td class="text-right">
+      <input type="number" name="items[${idx}][purchase_price]" class="form-control text-right" step="0.01" min="0" value="${initialPrice}" oninput="calcPurchaseRow(${idx})" placeholder="0.00" required>
+    </td>
+    <td class="text-right">
+      <input type="number" name="items[${idx}][purchase_gst_pct]" class="form-control text-right" step="0.01" min="0" value="${defGst}" oninput="calcPurchaseRow(${idx})" required>
+    </td>
+    <td class="text-right text-muted" id="pgstamt-${idx}" style="font-size:0.85rem">₹0.00</td>
+    <td class="text-right price-cell" id="ppwg-${idx}" style="font-size:0.85rem">₹0.00</td>
+    <td class="text-right total-cell" id="ptotal-${idx}" style="font-size:0.95rem;font-weight:700;color:#0f172a">₹0.00</td>
+    <td class="text-center">
+      <button type="button" class="btn btn-xs btn-outline-danger" onclick="removePRow(${idx})" title="Remove material">
+        <i class="fas fa-trash"></i>
+      </button>
+    </td>
+  `;
+
+  document.getElementById('purchaseBody').appendChild(tr);
+  calcPurchaseRow(idx);
+}
+
+function removePRow(idx) {
+  const tr = document.getElementById('pr-' + idx);
+  if (tr) tr.remove();
+
+  const rows = document.querySelectorAll('#purchaseBody tr[id^="pr-"]');
+  if (rows.length === 0) {
+    document.getElementById('purchaseBody').innerHTML = `
+      <tr id="emptyRow">
+        <td colspan="10" class="text-center text-muted" style="padding:48px 20px">
+          <i class="fas fa-scroll" style="font-size:2.6rem;opacity:0.25;display:block;margin-bottom:12px"></i>
+          <h5 style="color:#64748b;font-weight:600;margin-bottom:4px">No materials added to this consignment yet</h5>
+          <p style="font-size:0.85rem;margin-bottom:0">Click <strong style="cursor:pointer;color:#059669" onclick="openAddMaterialModal()">+ Add Material</strong> above or search directory to add cloth, buttons, zips, hooks and trims.</p>
+        </td>
+      </tr>`;
+  }
+  updatePurchaseSummary();
+}
+
+function calcPurchaseRow(idx) {
+  const row = document.getElementById('pr-' + idx);
+  if (!row) return;
+
+  const qtyInput   = row.querySelector('[name*="[qty]"]');
+  const priceInput = row.querySelector('[name*="[purchase_price]"]');
+  const gstInput   = row.querySelector('[name*="[purchase_gst_pct]"]');
+
+  const qty   = parseFloat(qtyInput?.value) || 0;
+  const price = parseFloat(priceInput?.value) || 0;
+  const gst   = parseFloat(gstInput?.value) || 0;
+
+  const gstPerUnit = Math.round((price * gst / 100) * 100) / 100;
+  const pwg        = Math.round((price + gstPerUnit) * 100) / 100;
+  const lineGst    = Math.round((gstPerUnit * qty) * 100) / 100;
+  const lineTotal  = Math.round((pwg * qty) * 100) / 100;
+
+  const gstAmtEl = document.getElementById('pgstamt-' + idx);
+  const ppwgEl   = document.getElementById('ppwg-' + idx);
+  const ptEl     = document.getElementById('ptotal-' + idx);
+
+  if (gstAmtEl) gstAmtEl.textContent = '₹' + lineGst.toFixed(2);
+  if (ppwgEl)   ppwgEl.textContent   = '₹' + pwg.toFixed(2);
+  if (ptEl)     ptEl.textContent     = '₹' + lineTotal.toFixed(2);
+
+  updatePurchaseSummary();
+}
+
+function updatePurchaseSummary() {
+  const rows = document.querySelectorAll('#purchaseBody tr[id^="pr-"]');
+  let items = 0, totalQty = 0, subtotal = 0, totalGst = 0, grandTotal = 0;
+
+  rows.forEach(function(r) {
+    const vid = r.querySelector('[name*="[variant_id]"]')?.value;
+    const manual = r.querySelector('[name*="[manual_name]"]')?.value;
+    if (!vid && !manual) return;
+
+    const qty   = parseFloat(r.querySelector('[name*="[qty]"]')?.value) || 0;
+    const price = parseFloat(r.querySelector('[name*="[purchase_price]"]')?.value) || 0;
+    const gst   = parseFloat(r.querySelector('[name*="[purchase_gst_pct]"]')?.value) || 0;
+
+    const gstPerUnit = Math.round((price * gst / 100) * 100) / 100;
+    const pwg        = price + gstPerUnit;
+
+    items++;
+    totalQty   += qty;
+    subtotal   += price * qty;
+    totalGst   += gstPerUnit * qty;
+    grandTotal += pwg * qty;
+  });
+
+  document.getElementById('summaryItems').textContent    = items;
+  document.getElementById('summaryQty').textContent      = Math.round(totalQty).toLocaleString();
+  document.getElementById('summarySubtotal').textContent = '₹' + subtotal.toFixed(2);
+  document.getElementById('summaryGst').textContent      = '₹' + totalGst.toFixed(2);
+  document.getElementById('summaryTotal').textContent    = '₹' + grandTotal.toFixed(2);
+}
+
+function validatePurchaseForm() {
+  const rows = document.querySelectorAll('#purchaseBody tr[id^="pr-"]');
+  if (rows.length === 0) {
+    alert('Please add at least one material to this consignment.');
+    openAddMaterialModal();
+    return false;
+  }
+  let hasValid = false;
+  rows.forEach(function(r) {
+    const vid = r.querySelector('[name*="[variant_id]"]')?.value;
+    const manual = r.querySelector('[name*="[manual_name]"]')?.value;
+    const qty = parseFloat(r.querySelector('[name*="[qty]"]')?.value) || 0;
+    if ((vid || manual) && qty > 0) hasValid = true;
+  });
+
+  if (!hasValid) {
+    alert('Please enter valid quantities for your materials.');
+    return false;
+  }
+
+  const btn = document.getElementById('savePurchaseBtn');
+  if (btn) {
+    btn.disabled = true;
+    btn.innerHTML = '<span class="spinner spinner-sm"></span> Saving Stock Entry...';
+  }
+  return true;
+}
+
+function escapeHtml(str) {
+  if (!str) return '';
+  const d = document.createElement('div');
+  d.textContent = str;
+  return d.innerHTML;
+}
+</script>
+
+<?php include dirname(dirname(__DIR__)) . '/includes/footer.php'; ?>

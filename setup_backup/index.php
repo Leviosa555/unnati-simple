@@ -1,9 +1,11 @@
 <?php
 /**
  * Setup Script — Unnatti Enterprises Mini ERP
- * Run this once to create tables and seed data.
- * REMOVE or RESTRICT this file after setup.
+ * Setup has been LOCKED for security.
  */
+http_response_code(403);
+die('<h2>Setup is Locked</h2><p>Setup has already been completed. Remove this directory or manually unlock it to re-run.</p>');
+
 
 // Security: only run from browser with correct key or from CLI
 $setupKey = $_GET['key'] ?? '';

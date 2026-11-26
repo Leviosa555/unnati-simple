@@ -54,17 +54,19 @@ CREATE TABLE IF NOT EXISTS `categories` (
 -- TABLE: products
 -- =====================================================
 CREATE TABLE IF NOT EXISTS `products` (
-  `id`             INT AUTO_INCREMENT PRIMARY KEY,
-  `category_id`    INT    DEFAULT NULL,
-  `subcategory_id` INT    DEFAULT NULL,
-  `name`           VARCHAR(200) NOT NULL,
-  `brand`          VARCHAR(100) DEFAULT NULL,
-  `description`    TEXT,
-  `image`          VARCHAR(255) DEFAULT NULL,
-  `status`         ENUM('active','inactive') NOT NULL DEFAULT 'active',
-  `created_by`     INT    DEFAULT NULL,
-  `created_at`     TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
-  `updated_at`     TIMESTAMP DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+  `id`               INT AUTO_INCREMENT PRIMARY KEY,
+  `category_id`      INT          DEFAULT NULL,
+  `subcategory_id`   INT          DEFAULT NULL,
+  `item_type`        ENUM('product','material') NOT NULL DEFAULT 'product',
+  `name`             VARCHAR(200) NOT NULL,
+  `brand`            VARCHAR(100) DEFAULT NULL,
+  `garment_category` VARCHAR(100) DEFAULT 'General',
+  `description`      TEXT,
+  `image`            VARCHAR(255) DEFAULT NULL,
+  `status`           ENUM('active','inactive') NOT NULL DEFAULT 'active',
+  `created_by`       INT          DEFAULT NULL,
+  `created_at`       TIMESTAMP    DEFAULT CURRENT_TIMESTAMP,
+  `updated_at`       TIMESTAMP    DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
   FOREIGN KEY (`category_id`)    REFERENCES `categories`(`id`) ON DELETE SET NULL,
   FOREIGN KEY (`subcategory_id`) REFERENCES `categories`(`id`) ON DELETE SET NULL,
   FOREIGN KEY (`created_by`)     REFERENCES `users`(`id`)      ON DELETE SET NULL
@@ -429,17 +431,22 @@ CREATE TABLE IF NOT EXISTS `material_consumptions` (
   `id`                  INT AUTO_INCREMENT PRIMARY KEY,
   `consumption_no`      VARCHAR(50)  UNIQUE NOT NULL,
   `production_date`     DATE         NOT NULL,
+  `client_firm`         VARCHAR(150) DEFAULT NULL,
+  `batch_order_no`      VARCHAR(100) DEFAULT NULL,
+  `uniform_category`    VARCHAR(100) DEFAULT NULL,
   `garment_type`        VARCHAR(100) NOT NULL,
   `units_produced`      INT          NOT NULL DEFAULT 0,
   `finished_product_id` INT          DEFAULT NULL,
   `finished_variant_id` INT          DEFAULT NULL,
   `tailor_name`         VARCHAR(100) DEFAULT NULL,
   `total_fabric_meters` DECIMAL(10,2) NOT NULL DEFAULT 0.00,
+  `size_breakdown`      LONGTEXT     DEFAULT NULL,
   `notes`               TEXT,
   `created_by`          INT          DEFAULT NULL,
   `created_at`          TIMESTAMP    DEFAULT CURRENT_TIMESTAMP,
   INDEX (`production_date`),
-  INDEX (`garment_type`)
+  INDEX (`garment_type`),
+  INDEX (`batch_order_no`)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 
 -- =====================================================

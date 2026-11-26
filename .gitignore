@@ -1,1 +1,7 @@
 /.htaccess
+vendor/
+uploads/
+logs/
+exports/
+setup_backup/
+config/db_config.php

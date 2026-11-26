@@ -13,14 +13,16 @@ $businessLogo = getSetting('business_logo', '');
 // Get active profile ('unnatti' or 'fashion_kingdom')
 $activeProfile = getActiveProfile();
 
-function isNavActive($paths, string $current): string {
-    $paths = (array)$paths;
-    foreach ($paths as $path) {
-        if (strpos($current, $path) !== false) {
-            return ' active';
+if (!function_exists('isNavActive')) {
+    function isNavActive($paths, string $current): string {
+        $paths = (array)$paths;
+        foreach ($paths as $path) {
+            if (strpos($current, $path) !== false) {
+                return ' active';
+            }
         }
+        return '';
     }
-    return '';
 }
 ?>
 
@@ -47,6 +49,20 @@ function isNavActive($paths, string $current): string {
         </div>
     </div>
 
+    <!-- Visible Two-Option Profile Switcher (Direct, No surprise redirects) -->
+    <div class="profile-switch-bar">
+        <a href="<?= $appUrl ?>/admin/dashboard.php?profile=unnatti" 
+           class="profile-toggle-btn <?= $activeProfile === 'unnatti' ? 'active-unnatti' : '' ?>"
+           title="Switch to Unnatti Boutique">
+            <i class="fas fa-store"></i> Unnatti
+        </a>
+        <a href="<?= $appUrl ?>/admin/fashion-kingdom/index.php?profile=fashion_kingdom" 
+           class="profile-toggle-btn <?= $activeProfile === 'fashion_kingdom' ? 'active-fk' : '' ?>"
+           title="Switch to Fashion Kingdom">
+            <i class="fas fa-crown"></i> Fashion Kingdom
+        </a>
+    </div>
+
     <!-- Dropdown Popup Menu -->
     <div class="brand-dropdown-popup" id="brandDropdownPopup">
         <div class="popup-heading">Select Profile</div>
@@ -64,7 +80,7 @@ function isNavActive($paths, string $current): string {
             <?php endif; ?>
         </a>
 
-        <a href="<?= $appUrl ?>/admin/purchases/materials.php?profile=fashion_kingdom" 
+        <a href="<?= $appUrl ?>/admin/fashion-kingdom/index.php?profile=fashion_kingdom" 
            class="popup-option <?= $activeProfile === 'fashion_kingdom' ? 'active' : '' ?>">
             <div class="popup-icon fk-icon">
                 <i class="fas fa-crown"></i>
@@ -85,69 +101,55 @@ function isNavActive($paths, string $current): string {
 
             <?php if ($activeProfile === 'fashion_kingdom'): ?>
                 <!-- ===================================================== -->
-                <!-- FASHION KINGDOM PROFILE: ONLY SUPPLIER THING SHOWN     -->
+                <!-- FASHION KINGDOM PROFILE: 6 CLEAN PLAIN-LANGUAGE ITEMS  -->
                 <!-- ===================================================== -->
-                <li class="nav-section-label"><span>Supplier Operations</span></li>
+                <li class="nav-section-label"><span>Fashion Kingdom</span></li>
 
-                <li class="nav-item<?= isNavActive('/admin/purchases/materials.php', $currentPath) ?>">
-                    <a href="<?= $appUrl ?>/admin/purchases/materials.php">
-                        <span class="nav-icon"><i class="fas fa-scroll" style="color:#3b82f6"></i></span>
-                        <span class="nav-text">Material Stock &amp; Inventory</span>
+                <!-- 1. Home -->
+                <li class="nav-item<?= isNavActive(['/admin/fashion-kingdom/index.php', '/admin/fashion-kingdom/'], $currentPath) ?>">
+                    <a href="<?= $appUrl ?>/admin/fashion-kingdom/index.php">
+                        <span class="nav-icon"><i class="fas fa-home" style="color:#3b82f6"></i></span>
+                        <span class="nav-text">Home</span>
                     </a>
                 </li>
 
-                <li class="nav-item<?= isNavActive('/admin/purchases/consumption.php', $currentPath) ?>">
-                    <a href="<?= $appUrl ?>/admin/purchases/consumption.php">
+                <!-- 2. Stock -->
+                <li class="nav-item<?= isNavActive(['/admin/fashion-kingdom/stock.php', '/admin/fashion-kingdom/history.php', '/admin/fashion-kingdom/estimator.php'], $currentPath) ?>">
+                    <a href="<?= $appUrl ?>/admin/fashion-kingdom/stock.php">
+                        <span class="nav-icon"><i class="fas fa-boxes" style="color:#10b981"></i></span>
+                        <span class="nav-text">Stock</span>
+                    </a>
+                </li>
+
+                <!-- 3. Add Stock -->
+                <li class="nav-item<?= isNavActive(['/admin/fashion-kingdom/add_stock.php', '/admin/fashion-kingdom/add_material.php'], $currentPath) ?>">
+                    <a href="<?= $appUrl ?>/admin/fashion-kingdom/add_stock.php">
+                        <span class="nav-icon"><i class="fas fa-plus-circle" style="color:#f59e0b"></i></span>
+                        <span class="nav-text">Add Stock</span>
+                    </a>
+                </li>
+
+                <!-- 4. Production -->
+                <li class="nav-item<?= isNavActive(['/admin/fashion-kingdom/production.php', '/admin/fashion-kingdom/billing.php', '/admin/fashion-kingdom/wastage.php'], $currentPath) ?>">
+                    <a href="<?= $appUrl ?>/admin/fashion-kingdom/production.php">
                         <span class="nav-icon"><i class="fas fa-cut" style="color:#ec4899"></i></span>
-                        <span class="nav-text">Material Used / Production</span>
+                        <span class="nav-text">Production</span>
                     </a>
                 </li>
 
-                <li class="nav-item<?= isNavActive('/admin/purchases/add.php', $currentPath) ?>">
-                    <a href="<?= $appUrl ?>/admin/purchases/add.php">
-                        <span class="nav-icon"><i class="fas fa-plus-circle" style="color:#10b981"></i></span>
-                        <span class="nav-text">Stock Inward Entry</span>
-                    </a>
-                </li>
-
-                <li class="nav-item<?= isNavActive('/admin/purchases/material_movements.php', $currentPath) ?>">
-                    <a href="<?= $appUrl ?>/admin/purchases/material_movements.php">
-                        <span class="nav-icon"><i class="fas fa-exchange-alt" style="color:#f59e0b"></i></span>
-                        <span class="nav-text">Material Stock Movements</span>
-                    </a>
-                </li>
-
-                <li class="nav-item<?= isNavActive(['/admin/purchases/index.php', '/admin/purchases/view.php', '/admin/suppliers'], $currentPath) ?>">
-                    <a href="<?= $appUrl ?>/admin/purchases/index.php">
+                <!-- 5. Suppliers & Bills -->
+                <li class="nav-item<?= isNavActive(['/admin/fashion-kingdom/bills.php', '/admin/fashion-kingdom/bill_view.php', '/admin/fashion-kingdom/suppliers.php'], $currentPath) ?>">
+                    <a href="<?= $appUrl ?>/admin/fashion-kingdom/bills.php">
                         <span class="nav-icon"><i class="fas fa-file-invoice-dollar" style="color:#06b6d4"></i></span>
-                        <span class="nav-text">Supplier Bills &amp; Directory</span>
+                        <span class="nav-text">Suppliers &amp; Bills</span>
                     </a>
                 </li>
 
-                <!-- Uniform Batch Supply & Billing -->
-                <li class="nav-section-label"><span>Uniform Supply &amp; Billing</span></li>
-
-                <li class="nav-item<?= isNavActive('/admin/billing/create.php', $currentPath) ?>">
-                    <a href="<?= $appUrl ?>/admin/billing/create.php">
-                        <span class="nav-icon"><i class="fas fa-file-invoice" style="color:#8b5cf6"></i></span>
-                        <span class="nav-text">Create Bill / Supply Order</span>
-                    </a>
-                </li>
-
-                <li class="nav-item<?= isNavActive(['/admin/billing/index.php', '/admin/billing/invoice.php'], $currentPath) ?>">
-                    <a href="<?= $appUrl ?>/admin/billing/index.php">
-                        <span class="nav-icon"><i class="fas fa-receipt" style="color:#ec4899"></i></span>
-                        <span class="nav-text">All Bills &amp; Invoices</span>
-                    </a>
-                </li>
-
-                <!-- Production & Output Analytics -->
-                <li class="nav-section-label"><span>Production Analytics</span></li>
-
-                <li class="nav-item<?= isNavActive('/admin/purchases/analytics.php', $currentPath) ?>">
-                    <a href="<?= $appUrl ?>/admin/purchases/analytics.php">
-                        <span class="nav-icon"><i class="fas fa-chart-line" style="color:#10b981"></i></span>
-                        <span class="nav-text">Monthly Production Analytics</span>
+                <!-- 6. Reports -->
+                <li class="nav-item<?= isNavActive('/admin/fashion-kingdom/reports.php', $currentPath) ?>">
+                    <a href="<?= $appUrl ?>/admin/fashion-kingdom/reports.php">
+                        <span class="nav-icon"><i class="fas fa-chart-line" style="color:#8b5cf6"></i></span>
+                        <span class="nav-text">Reports</span>
                     </a>
                 </li>
 

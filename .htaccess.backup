@@ -1,0 +1,37 @@
+Options -Indexes
+ServerSignature Off
+
+# ── Protect sensitive directories from direct web access ───────────────────
+<IfModule mod_rewrite.c>
+    RewriteEngine On
+
+    # Block direct access to backend-only folders
+    RewriteRule ^config/   - [F,L]
+    RewriteRule ^includes/ - [F,L]
+    RewriteRule ^database/ - [F,L]
+    RewriteRule ^exports/  - [F,L]
+    RewriteRule ^logs/     - [F,L]
+    RewriteRule ^vendor/   - [F,L]
+</IfModule>
+
+# ── Block PHP execution inside uploads only ─────────────────────────────────
+<IfModule mod_rewrite.c>
+    RewriteEngine On
+    RewriteRule ^uploads/.*\.(php|php3|php4|php5|phtml|pl|py|jsp|asp|sh|cgi)$ - [F,L]
+</IfModule>
+
+# ── Security headers ────────────────────────────────────────────────────────
+<IfModule mod_headers.c>
+    Header always set X-Content-Type-Options  "nosniff"
+    Header always set X-Frame-Options         "SAMEORIGIN"
+    Header always set X-XSS-Protection        "1; mode=block"
+    Header always set Referrer-Policy         "strict-origin-when-cross-origin"
+</IfModule>
+
+# ── PHP settings ────────────────────────────────────────────────────────────
+php_flag  display_errors  off
+php_flag  log_errors      on
+
+# ── Custom error pages ──────────────────────────────────────────────────────
+ErrorDocument 403 /unnatti/login.php
+ErrorDocument 404 /unnatti/login.php

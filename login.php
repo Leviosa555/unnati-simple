@@ -37,6 +37,11 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
         if ($user && $user['status'] === 'active' && password_verify($password, $user['password'])) {
             loginUser($user);
             logActivity('User logged in', 'auth', $user['id'], 'user');
+            if ($password === 'admin123') {
+                $_SESSION['force_password_change'] = true;
+                header('Location: ' . APP_URL . '/change_password.php?forced=1');
+                exit;
+            }
             $redirect = isAdmin() ? 'admin/dashboard.php' : 'employee/dashboard.php';
             header('Location: ' . APP_URL . '/' . $redirect);
             exit;

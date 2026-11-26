@@ -41,7 +41,7 @@ $pagination = paginate($total, $page);
 $materials = db()->fetchAll(
     "SELECT pv.id, pv.sku, pv.size, pv.current_stock, pv.min_stock_alert,
             pv.purchase_price_with_gst, pv.selling_price, pv.purchase_price, pv.purchase_gst_pct,
-            p.id AS product_id, p.name AS product_name, p.brand AS material_type,
+            p.id AS product_id, p.name AS product_name, p.brand AS material_type, p.image,
             COALESCE(p.garment_category, 'General') AS garment_category,
             c.name AS category_name,
             COALESCE((
@@ -99,7 +99,7 @@ unset($m);
 // Store-wide Fabric KPI & Available Fabrics list for Modal
 $fabricDbItems = db()->fetchAll("
     SELECT pv.id, pv.sku, pv.size, pv.current_stock, pv.min_stock_alert, pv.purchase_price_with_gst,
-           p.id AS product_id, p.name AS product_name, p.brand AS material_type,
+           p.id AS product_id, p.name AS product_name, p.brand AS material_type, p.image,
            c.name AS category_name,
            COALESCE((
                SELECT s.name 
@@ -140,7 +140,7 @@ unset($f);
 // Store-wide Buttons KPI & Buttons list for Modal
 $buttonDbItems = db()->fetchAll("
     SELECT pv.id, pv.sku, pv.size, pv.current_stock, pv.min_stock_alert, pv.purchase_price_with_gst,
-           p.id AS product_id, p.name AS product_name, p.brand AS material_type,
+           p.id AS product_id, p.name AS product_name, p.brand AS material_type, p.image,
            c.name AS category_name,
            COALESCE((
                SELECT s.name 
@@ -445,17 +445,33 @@ include dirname(dirname(__DIR__)) . '/includes/header.php';
           $unitLabel = $m['unit_label'];
         ?>
         <tr>
-          <!-- 1. Product Name, Code (SKU) & Supplier Name -->
+          <!-- 1. Product Name, Code (SKU) & Supplier Name with Swatch Thumbnail -->
           <td>
-            <div style="font-weight:700;font-size:0.95rem;color:#0f172a;line-height:1.25">
-              <?= e($m['product_name']) ?>
-            </div>
-            <div style="display:flex;align-items:center;gap:6px;margin-top:4px;flex-wrap:wrap">
-              <span class="sku-badge" style="font-size:0.72rem"><?= e($m['sku']) ?></span>
-              <span style="font-size:0.75rem;color:#64748b;display:inline-flex;align-items:center;gap:4px">
-                <i class="fas fa-truck" style="font-size:0.68rem;color:#94a3b8"></i> 
-                Supplier: <strong style="color:#334155"><?= e($m['supplier_name']) ?></strong>
-              </span>
+            <div style="display:flex;align-items:center;gap:12px">
+              <div style="position:relative;width:46px;height:46px;flex-shrink:0">
+                <?php if (!empty($m['image']) && file_exists(UPLOAD_PATH . 'products/' . $m['image'])): ?>
+                  <img src="<?= APP_URL ?>/uploads/products/<?= e($m['image']) ?>" alt="<?= e($m['product_name']) ?>" onclick="viewMaterialImageModal('<?= APP_URL ?>/uploads/products/<?= e($m['image']) ?>', '<?= e(addslashes($m['product_name'])) ?>', '<?= e($m['sku']) ?>')" style="width:46px;height:46px;border-radius:8px;object-fit:cover;border:1px solid #cbd5e1;cursor:pointer;box-shadow:0 1px 3px rgba(0,0,0,0.06);transition:transform 0.15s ease" onmouseover="this.style.transform='scale(1.08)'" onmouseout="this.style.transform='scale(1)'" title="Click to view full image">
+                <?php else: ?>
+                  <div onclick="openUploadMaterialImageModal(<?= $m['product_id'] ?>, '<?= e(addslashes($m['product_name'])) ?>', '')" style="width:46px;height:46px;border-radius:8px;background:#f8fafc;border:1px dashed #cbd5e1;display:flex;align-items:center;justify-content:center;color:#94a3b8;font-size:1.15rem;cursor:pointer" title="No image uploaded — Click to add photo">
+                    <i class="fas <?= $m['is_fabric'] ? 'fa-scroll' : ($m['is_button'] ? 'fa-dot-circle' : 'fa-camera') ?>"></i>
+                  </div>
+                <?php endif; ?>
+                <button type="button" class="btn btn-xs" onclick="openUploadMaterialImageModal(<?= $m['product_id'] ?>, '<?= e(addslashes($m['product_name'])) ?>', '<?= !empty($m['image']) ? APP_URL . '/uploads/products/' . e($m['image']) : '' ?>')" style="position:absolute;bottom:-4px;right:-4px;background:#ffffff;border:1px solid #cbd5e1;border-radius:50%;width:18px;height:18px;padding:0;display:flex;align-items:center;justify-content:center;font-size:0.55rem;color:#475569;box-shadow:0 1px 2px rgba(0,0,0,0.1)" title="Upload / Change Image">
+                  <i class="fas fa-camera"></i>
+                </button>
+              </div>
+              <div style="flex:1;min-width:0">
+                <div style="font-weight:700;font-size:0.95rem;color:#0f172a;line-height:1.25">
+                  <?= e($m['product_name']) ?>
+                </div>
+                <div style="display:flex;align-items:center;gap:6px;margin-top:4px;flex-wrap:wrap">
+                  <span class="sku-badge" style="font-size:0.72rem"><?= e($m['sku']) ?></span>
+                  <span style="font-size:0.75rem;color:#64748b;display:inline-flex;align-items:center;gap:4px">
+                    <i class="fas fa-truck" style="font-size:0.68rem;color:#94a3b8"></i> 
+                    Supplier: <strong style="color:#334155"><?= e($m['supplier_name']) ?></strong>
+                  </span>
+                </div>
+              </div>
             </div>
           </td>
 
@@ -525,6 +541,9 @@ include dirname(dirname(__DIR__)) . '/includes/header.php';
               <a href="<?= APP_URL ?>/admin/purchases/add.php?sku=<?= urlencode($m['sku']) ?>" class="btn btn-xs btn-success" title="Inward More Stock" style="font-weight:600;padding:3px 8px">
                 <i class="fas fa-plus"></i> Inward
               </a>
+              <button type="button" class="btn-icon btn-sm btn-icon-light" onclick="openUploadMaterialImageModal(<?= $m['product_id'] ?>, '<?= e(addslashes($m['product_name'])) ?>', '<?= !empty($m['image']) ? APP_URL . '/uploads/products/' . e($m['image']) : '' ?>')" title="Upload / Change Material Image">
+                <i class="fas fa-camera"></i>
+              </button>
               <a href="<?= APP_URL ?>/admin/purchases/material_movements.php?variant_id=<?= $m['id'] ?>" class="btn-icon btn-sm btn-icon-light" title="Material Movement Ledger">
                 <i class="fas fa-history"></i>
               </a>
@@ -540,11 +559,12 @@ include dirname(dirname(__DIR__)) . '/includes/header.php';
     </table>
   </div>
 
-  <?php if ($pagination['pages'] > 1): ?>
+  <?php $totalPages = $pagination['total_pages'] ?? $pagination['pages'] ?? 1; ?>
+  <?php if ($totalPages > 1): ?>
   <div class="card-footer d-flex justify-between align-center">
     <span class="text-muted text-sm">Showing <?= count($materials) ?> of <?= number_format($total) ?> material(s)</span>
     <div class="pagination">
-      <?php for ($p=1; $p<=$pagination['pages']; $p++): ?>
+      <?php for ($p=1; $p<=$totalPages; $p++): ?>
       <a href="?page=<?= $p ?>&search=<?= urlencode($search) ?>&category=<?= $catId ?>&filter=<?= e($filter) ?>"
          class="page-link <?= $p==$page?'active':'' ?>"><?= $p ?></a>
       <?php endfor; ?>
@@ -621,8 +641,17 @@ include dirname(dirname(__DIR__)) . '/includes/header.php';
             ?>
             <tr>
               <td>
-                <strong style="color:#0f172a;font-size:0.92rem"><?= e($f['product_name']) ?></strong>
-                <div style="margin-top:2px"><span class="sku-badge" style="font-size:0.71rem"><?= e($f['sku']) ?></span></div>
+                <div style="display:flex;align-items:center;gap:10px">
+                  <?php if (!empty($f['image']) && file_exists(UPLOAD_PATH . 'products/' . $f['image'])): ?>
+                    <img src="<?= APP_URL ?>/uploads/products/<?= e($f['image']) ?>" style="width:38px;height:38px;border-radius:6px;object-fit:cover;border:1px solid #cbd5e1;cursor:pointer" onclick="viewMaterialImageModal('<?= APP_URL ?>/uploads/products/<?= e($f['image']) ?>', '<?= e(addslashes($f['product_name'])) ?>', '<?= e($f['sku']) ?>')" alt="">
+                  <?php else: ?>
+                    <div style="width:38px;height:38px;border-radius:6px;background:#f8fafc;border:1px dashed #cbd5e1;display:flex;align-items:center;justify-content:center;color:#94a3b8;font-size:1rem"><i class="fas fa-scroll"></i></div>
+                  <?php endif; ?>
+                  <div>
+                    <strong style="color:#0f172a;font-size:0.92rem"><?= e($f['product_name']) ?></strong>
+                    <div style="margin-top:2px"><span class="sku-badge" style="font-size:0.71rem"><?= e($f['sku']) ?></span></div>
+                  </div>
+                </div>
               </td>
               <td>
                 <?php if (!empty($f['spec_label'])): ?>
@@ -750,8 +779,17 @@ include dirname(dirname(__DIR__)) . '/includes/header.php';
             ?>
             <tr>
               <td>
-                <strong style="color:#0f172a;font-size:0.92rem"><?= e($b['product_name']) ?></strong>
-                <div style="margin-top:2px"><span class="sku-badge" style="font-size:0.71rem"><?= e($b['sku']) ?></span></div>
+                <div style="display:flex;align-items:center;gap:10px">
+                  <?php if (!empty($b['image']) && file_exists(UPLOAD_PATH . 'products/' . $b['image'])): ?>
+                    <img src="<?= APP_URL ?>/uploads/products/<?= e($b['image']) ?>" style="width:38px;height:38px;border-radius:6px;object-fit:cover;border:1px solid #cbd5e1;cursor:pointer" onclick="viewMaterialImageModal('<?= APP_URL ?>/uploads/products/<?= e($b['image']) ?>', '<?= e(addslashes($b['product_name'])) ?>', '<?= e($b['sku']) ?>')" alt="">
+                  <?php else: ?>
+                    <div style="width:38px;height:38px;border-radius:6px;background:#f8fafc;border:1px dashed #cbd5e1;display:flex;align-items:center;justify-content:center;color:#94a3b8;font-size:1rem"><i class="fas fa-dot-circle"></i></div>
+                  <?php endif; ?>
+                  <div>
+                    <strong style="color:#0f172a;font-size:0.92rem"><?= e($b['product_name']) ?></strong>
+                    <div style="margin-top:2px"><span class="sku-badge" style="font-size:0.71rem"><?= e($b['sku']) ?></span></div>
+                  </div>
+                </div>
               </td>
               <td>
                 <span class="badge badge-light" style="font-size:0.73rem;border:1px solid #cbd5e1">
@@ -804,6 +842,60 @@ include dirname(dirname(__DIR__)) . '/includes/header.php';
 
 
 
+<!-- MATERIAL IMAGE VIEWER MODAL -->
+<div class="modal-overlay" id="materialImageViewModal">
+  <div class="modal modal-md">
+    <div class="modal-header">
+      <div>
+        <span class="modal-title" id="miv_title"><i class="fas fa-image text-primary"></i> Material Swatch Image</span>
+        <div id="miv_sku" style="font-size:0.75rem;color:#64748b;margin-top:2px"></div>
+      </div>
+      <button class="modal-close" onclick="closeModal('materialImageViewModal')">&times;</button>
+    </div>
+    <div class="modal-body text-center" style="padding:20px;background:#f8fafc">
+      <img id="miv_img" src="" alt="Material Preview" style="max-width:100%;max-height:420px;border-radius:10px;object-fit:contain;box-shadow:0 4px 12px rgba(0,0,0,0.1);border:1px solid #e2e8f0;background:#fff">
+    </div>
+    <div class="modal-footer" style="display:flex;justify-content:space-between;align-items:center">
+      <button type="button" class="btn btn-secondary" onclick="closeModal('materialImageViewModal')">Close</button>
+      <button type="button" class="btn btn-primary" id="miv_change_btn" onclick="openUploadFromViewer()">
+        <i class="fas fa-camera"></i> Change Image
+      </button>
+    </div>
+  </div>
+</div>
+
+<!-- MATERIAL IMAGE UPLOAD MODAL -->
+<div class="modal-overlay" id="materialUploadModal">
+  <div class="modal modal-md">
+    <div class="modal-header">
+      <span class="modal-title"><i class="fas fa-camera text-primary"></i> Upload Material / Swatch Image</span>
+      <button class="modal-close" onclick="closeModal('materialUploadModal')">&times;</button>
+    </div>
+    <form id="materialUploadForm" onsubmit="submitMaterialImageUpload(event)">
+      <div class="modal-body">
+        <input type="hidden" id="mu_product_id">
+        <div style="font-weight:700;font-size:1.05rem;color:#0f172a;margin-bottom:12px" id="mu_product_name">Material Name</div>
+        
+        <div class="form-group">
+          <label class="form-label" style="font-weight:600">Select Image File <span class="text-muted">(JPG, PNG, WebP — Max 5MB)</span></label>
+          <input type="file" id="mu_file_input" class="form-control" accept="image/*" onchange="previewUploadMaterialImage(this)" required>
+        </div>
+
+        <div id="mu_preview_box" style="display:none;margin-top:14px;text-align:center">
+          <div style="font-size:0.75rem;color:#64748b;margin-bottom:6px;font-weight:600">New Image Preview:</div>
+          <img id="mu_preview_img" src="" alt="Preview" style="max-height:160px;border-radius:10px;border:1px solid #cbd5e1;object-fit:cover;box-shadow:0 2px 6px rgba(0,0,0,0.08)">
+        </div>
+      </div>
+      <div class="modal-footer" style="display:flex;justify-content:space-between;align-items:center">
+        <button type="button" class="btn btn-light" onclick="closeModal('materialUploadModal')">Cancel</button>
+        <button type="submit" class="btn btn-primary" id="mu_submit_btn">
+          <i class="fas fa-upload"></i> Save &amp; Update Swatch
+        </button>
+      </div>
+    </form>
+  </div>
+</div>
+
 <script>
 function openFabricsModal() {
   openModal('fabricsModal');
@@ -811,6 +903,104 @@ function openFabricsModal() {
 
 function openButtonsModal() {
   openModal('buttonsModal');
+}
+
+let currentViewerProductId = null;
+let currentViewerProductName = '';
+
+function viewMaterialImageModal(imgUrl, name, sku) {
+  const img = document.getElementById('miv_img');
+  const title = document.getElementById('miv_title');
+  const skuEl = document.getElementById('miv_sku');
+  if (img) img.src = imgUrl;
+  if (title) title.innerHTML = `<i class="fas fa-image text-primary"></i> ${escapeHtml(name)}`;
+  if (skuEl) skuEl.textContent = `SKU: ${sku}`;
+  openModal('materialImageViewModal');
+}
+
+function openUploadMaterialImageModal(productId, productName, currentImgUrl) {
+  currentViewerProductId = productId;
+  currentViewerProductName = productName;
+  document.getElementById('mu_product_id').value = productId;
+  document.getElementById('mu_product_name').textContent = productName;
+  document.getElementById('mu_file_input').value = '';
+  const prevBox = document.getElementById('mu_preview_box');
+  const prevImg = document.getElementById('mu_preview_img');
+  if (currentImgUrl) {
+    prevImg.src = currentImgUrl;
+    prevBox.style.display = 'block';
+  } else {
+    prevBox.style.display = 'none';
+  }
+  openModal('materialUploadModal');
+}
+
+function openUploadFromViewer() {
+  closeModal('materialImageViewModal');
+  if (currentViewerProductId) {
+    openUploadMaterialImageModal(currentViewerProductId, currentViewerProductName, document.getElementById('miv_img')?.src || '');
+  }
+}
+
+function previewUploadMaterialImage(input) {
+  const box = document.getElementById('mu_preview_box');
+  const img = document.getElementById('mu_preview_img');
+  if (input.files && input.files[0]) {
+    const reader = new FileReader();
+    reader.onload = function(e) {
+      if (img) img.src = e.target.result;
+      if (box) box.style.display = 'block';
+    };
+    reader.readAsDataURL(input.files[0]);
+  } else {
+    if (box) box.style.display = 'none';
+  }
+}
+
+function submitMaterialImageUpload(e) {
+  e.preventDefault();
+  const fileInput = document.getElementById('mu_file_input');
+  const productId = document.getElementById('mu_product_id').value;
+  if (!fileInput.files || !fileInput.files[0]) {
+    showToast('Please choose an image file first.', 'warning');
+    return;
+  }
+  const btn = document.getElementById('mu_submit_btn');
+  const origText = btn.innerHTML;
+  btn.disabled = true;
+  btn.innerHTML = '<span class="spinner spinner-sm"></span> Uploading...';
+
+  const formData = new FormData();
+  formData.append('csrf_token', '<?= csrfToken() ?>');
+  formData.append('product_id', productId);
+  formData.append('image', fileInput.files[0]);
+
+  fetch('<?= APP_URL ?>/api/update_material_image.php', {
+    method: 'POST',
+    body: formData
+  })
+  .then(res => res.json())
+  .then(res => {
+    btn.disabled = false;
+    btn.innerHTML = origText;
+    if (res.success) {
+      showToast('Material swatch image updated successfully!', 'success');
+      closeModal('materialUploadModal');
+      setTimeout(() => location.reload(), 600);
+    } else {
+      showToast(res.message || 'Failed to upload image.', 'danger');
+    }
+  })
+  .catch(err => {
+    btn.disabled = false;
+    btn.innerHTML = origText;
+    showToast('Network error while uploading image.', 'danger');
+  });
+}
+
+function escapeHtml(text) {
+  const map = { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#039;' };
+  return String(text || '').replace(/[&<>"']/g, function(m) { return map[m]; });
 }
 </script>
 
